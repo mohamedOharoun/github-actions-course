@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Día 4: Confianza</title>
+<link rel="stylesheet" href="../../styles/course.css">
+<script src="../../scripts/theme.js"></script>
+</head>
+<body>
+<h1>Día 4: Confianza</h1>
+<p class="lead">Al final de hoy podrás mirar un workflow y decir quién podría abusar de él, qué conseguiría y qué línea cambiar. También vas a colarte en uno de los tuyos.</p>
+<p>Hasta ahora, todo en tus workflows era tuyo y nada en ellos merecía la pena ser robado. En el trabajo, ninguna de las dos cosas es cierta. Hoy trata sobre lo que ocurre cuando el texto o el código de un desconocido se encuentra con una máquina que guarda tus contraseñas.</p>
+<p class="muted">Las partes 1 a 7 son la lección. La parte 8 es el laboratorio y la parte 9 es el ejercicio.</p>
+
+<h2>1. El problema: una máquina con llaves</h2>
+<p>La tienda del Día 3 es pública, así que cualquiera puede sugerir un cambio en su código. El equipo quiere recibir un mensaje en su chat cada vez que eso ocurra. Un <span class="job">job</span> puede enviarlo, pero el chat pide una contraseña. Por tanto, la contraseña tiene que estar en la máquina mientras se ejecuta el job.</p>
+<p>Eso es seguro mientras todos los comandos en la máquina sean del propio equipo. Hoy trata sobre el caso en que uno de ellos no lo es, porque un desconocido ha conseguido colarlo. Cómo lo logra viene después. Primero, veamos qué puede hacer un comando así.</p>
+<h3>Un experimento</h3>
+<p>Haz ambos papeles en tu portátil. El primer comando guarda una contraseña inventada en una variable, tal como haría un workflow. El segundo pertenece al equipo: usa la contraseña, pero solo muestra su longitud, que es lo que significa <code>${#…}</code>. El tercero pertenece al desconocido. El último limpia todo.</p>
+<pre tabindex="0"><code><span class="line">$ export CHAT_TOKEN=blue-parrot-42</span><span class="line">$ bash -c 'echo "The password has ${#CHAT_TOKEN} characters"'</span><span class="line">The password has 14 characters</span><span class="line">$ bash -c 'echo "$CHAT_TOKEN"'</span><span class="line">blue-parrot-42</span><span class="line">$ unset CHAT_TOKEN</span></code></pre>
+<p>El comando del desconocido obtuvo la contraseña sin tener que romper nada. Ya sabes la razón por el Día 1: cada proceso recibe una copia del entorno del proceso que lo inicia. Tu shell inició ambos comandos, así que ambos recibieron la contraseña. Linux no sabe quién escribió un comando, por lo que no puede tratarlos de forma distinta.</p>
+<p>Aquí la contraseña solo apareció en tu propia pantalla. En un runner, el comando del desconocido podría enviársela por la red.</p>
+<h3>La regla del día</h3>
+<p>El comando del equipo fue cuidadoso, y eso no sirvió de nada. Lo que sí sirve es mantener las dos cosas separadas. Llamemos <em>llave</em> a todo lo que abre una puerta en otro sitio, como la contraseña del chat. Entonces la regla es: <strong>el código en el que no confías nunca debe ejecutarse en un job que tenga llaves.</strong></p>
+<p>Para cumplirla, tienes que saber dos cosas sobre un job: qué llaves tiene y código de quién se ejecuta en él. La imagen muestra qué mirar en cada lado. Los números son las partes de esta lección.</p>
+<figure>
+<svg viewBox="0 0 600 236" role="img" aria-label="Un job en una máquina. A la izquierda, las llaves que puede tener: el token de GitHub, explicado en la parte 2, y tus secrets, en la parte 3. A la derecha, las vías de entrada para código ajeno: pull requests, en la parte 4, texto leído como código, en la parte 5, y actions, en la parte 6." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<rect x="4" y="4" width="592" height="228" fill="none" stroke="var(--job)" stroke-width="2"/>
+<rect x="4" y="4" width="592" height="38" fill="var(--job)"/><text x="300" y="29" fill="var(--paper)">un job, en una máquina</text>
+<g fill="var(--ink)"><text x="147" y="72">¿Qué llaves?</text><text x="447" y="72">¿Código de quién?</text></g>
+<path d="M294 56v162" stroke="var(--rule)" stroke-width="2"/>
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><rect x="24" y="90" width="246" height="38"/><rect x="24" y="136" width="246" height="38"/></g>
+<g fill="var(--step)"><rect x="318" y="90" width="258" height="38"/><rect x="318" y="136" width="258" height="38"/><rect x="318" y="182" width="258" height="38"/></g>
+<g text-anchor="start"><g fill="var(--ink)"><text x="40" y="115">2</text><text x="40" y="161">3</text></g><g fill="var(--paper)"><text x="334" y="115">4</text><text x="334" y="161">5</text><text x="334" y="207">6</text></g>
+<g font-weight="400"><g fill="var(--ink)"><text x="66" y="115">el token de GitHub</text><text x="66" y="161">tus secrets</text></g>
+<g fill="var(--paper)"><text x="360" y="115">pull requests</text><text x="360" y="161">texto leído como código</text><text x="360" y="207">actions</text></g></g></g>
+</svg>
+<figcaption>Un job es seguro si al menos uno de sus lados está bajo control: sin llaves, o sin código de desconocidos.</figcaption>
+</figure>
+
+<h2>2. La llave que crea GitHub: el token</h2>
+<p>A menudo leerás que un job «tiene un token» que «puede hacer cosas». Para entender qué significa eso, mira qué viaja realmente entre una máquina y GitHub.</p>
+<h3>Todo en GitHub es una solicitud</h3>
+<p>Supón que quieres crear un issue, que es una nota en la página <strong>Issues</strong> de un repositorio. Puedes hacer clic en un botón. Un programa no puede hacer clic, así que envía al servidor de GitHub una <strong>solicitud</strong> por la red: un mensaje corto que dice qué hacer y dónde. El servidor lo hace o lo rechaza.</p>
+<p>Puedes enviar una tú mismo con <code>curl</code>. Prueba estas dos en tu portátil, poniendo tu nombre de GitHub en lugar de <code>YOUR-NAME</code>. La primera pide una descripción de tu repositorio. La segunda lleva <code>-d</code>, que envía datos junto con la solicitud, y pide un nuevo issue con ese título:</p>
+<pre tabindex="0"><code><span class="line">curl https://api.github.com/repos/YOUR-NAME/actions-practice</span><span class="line"></span><span class="line">curl -d '{"title": "Hello"}' \</span><span class="line">  https://api.github.com/repos/YOUR-NAME/actions-practice/issues</span></code></pre>
+<p>La primera funciona porque el repositorio es público y cualquiera puede leerlo. La segunda es rechazada con el mensaje <code>Requires authentication</code>. <em>Es</em> tu repositorio, pero el servidor no puede saber que la solicitud viene de ti. Recibió un título y una dirección, y nada que diga quién pregunta.</p>
+<h3>El token es la prueba</h3>
+<p>Un <strong>token</strong> es un texto largo y aleatorio que envías junto con una solicitud para demostrar quién la hace. Cumple la función de una contraseña, pero está pensado para programas. Puede limitarse a ciertas solicitudes y puede caducar.</p>
+<p>Un runner tiene el mismo problema que tu <code>curl</code>. Es una máquina recién creada y nadie ha iniciado sesión en ella. Así que, para cada job, GitHub crea un token y se lo entrega a la máquina. Se llama <code>GITHUB_TOKEN</code>. Aquí tienes un workflow completo que lo usa para volver a enviar tu segunda solicitud, esta vez con prueba.</p>
+<div class="walkthrough">
+<pre tabindex="0"><code><span class="line">name: Hello</span><span class="line"></span><span class="line">on: workflow_dispatch</span><span class="line"></span><span class="line on-job">permissions:</span><span class="line on-job">  issues: write</span><span class="line"></span><span class="line">jobs:</span><span class="line">  hello:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - name: Create an issue</span><span class="line">        env:</span><span class="line on-step">          TOKEN: ${{ github.token }}</span><span class="line">          REPO: ${{ github.repository }}</span><span class="line">        run: |</span><span class="line">          curl --fail-with-body \</span><span class="line on-step">            -H "Authorization: Bearer $TOKEN" \</span><span class="line">            -d '{"title": "Hello from a job"}' \</span><span class="line">            "https://api.github.com/repos/$REPO/issues"</span></code></pre>
+<div>
+<h3>Obtener el token</h3>
+<p><code>${{ github.token }}</code> es el token de este job. Como en el Día 2, la expresión va en <code>env</code> y el script usa la variable. En workflows de otras personas también verás <code>${{ secrets.GITHUB_TOKEN }}</code>, que es el mismo token.</p>
+<h3>Mostrarlo</h3>
+<p><code>-H</code> añade una cabecera (una línea extra de información) a la solicitud. La cabecera <code>Authorization</code> es el lugar para la prueba, y <code>Bearer</code> significa «quien porte este token». Esa palabra es literal: GitHub no comprueba quién envía el token, solo si es válido. Una copia robada funciona igual de bien.</p>
+<h3>El resto de la solicitud</h3>
+<p><code>-d</code> y la dirección son lo que escribiste en tu portátil. <code>github.repository</code> es tu nombre y el del repositorio, como en <code>YOUR-NAME/actions-practice</code>.</p>
+<p><code>--fail-with-body</code> hace que <code>curl</code> termine con un error si GitHub rechaza la solicitud. Sin esa opción, <code>curl</code> se daría por satisfecho con haber recibido <em>una</em> respuesta y el step saldría en verde.</p>
+<h3>Indicar para qué sirve</h3>
+<p><code>permissions</code> le dice a GitHub, antes de que empiece el job, qué solicitudes debe aceptar con este token. Este puede crear y modificar issues, y nada más.</p>
+</div>
+</div>
+<h3>Qué hace GitHub con él</h3>
+<ol>
+<li>Antes de que empiece el job, GitHub lee <code>permissions</code> en tu workflow.</li>
+<li>Crea un token nuevo y recuerda tres cosas sobre él: pertenece a este repositorio, sirve para estas solicitudes y termina con este job.</li>
+<li>Envía el token al runner.</li>
+<li>Con cada solicitud que llega con el token, el servidor de GitHub comprueba lo que recordó y la acepta o la rechaza.</li>
+<li>Cuando el job termina, el token deja de valer.</li>
+</ol>
+<figure>
+<svg viewBox="0 0 600 300" role="img" aria-label="Un step en el runner envía una solicitud con el token al servidor de GitHub. El servidor comprueba dos cosas: si el token es válido y si sus permissions cubren la solicitud. Si ambas son ciertas, crea el issue. Si no, la rechaza." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<rect x="4" y="4" width="184" height="292" fill="none" stroke="var(--job)" stroke-width="2"/><rect x="4" y="4" width="184" height="38" fill="var(--job)"/><text x="96" y="29" fill="var(--paper)">el runner</text>
+<rect x="18" y="106" width="156" height="60" fill="var(--step)"/><g fill="var(--paper)"><text x="96" y="131">step</text><text x="96" y="154" font-weight="400">curl …</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M178 136h142M313 129l7 7-7 7"/></g>
+<g fill="var(--ink)" font-weight="400" font-size="16"><text x="257" y="100">"crear un</text><text x="257" y="122">issue" + token</text></g>
+<rect x="326" y="4" width="270" height="292" fill="none" stroke="var(--muted)" stroke-width="2"/><rect x="326" y="4" width="270" height="38" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"/><text x="461" y="29" fill="var(--ink)">el servidor de GitHub</text>
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><rect x="340" y="58" width="242" height="60"/><rect x="340" y="144" width="242" height="60"/></g>
+<g fill="var(--ink)"><text x="461" y="83">1. ¿El token es válido?</text><text x="461" y="169">2. ¿Sirve para esto?</text></g>
+<g fill="var(--ink)" font-weight="400" font-size="16"><text x="461" y="106">no: ¿Quién eres?</text><text x="461" y="192">no: No puedes hacer esto.</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M461 120v18M454 131l7 7 7-7M461 206v18M454 217l7 7 7-7"/></g>
+<rect x="340" y="230" width="242" height="50" fill="none" stroke="var(--passed)" stroke-width="2"/><text x="461" y="261" fill="var(--ink)">El issue se crea</text>
+</svg>
+<figcaption>El runner solo envía. Ambas comprobaciones ocurren en el lado de GitHub.</figcaption>
+</figure>
+<p>Que la comprobación esté en el lado de GitHub importa. Ningún comando en el runner puede darle más poder al token, porque el runner no es quien decide. Estas son las respuestas posibles a la solicitud anterior:</p>
+<table>
+<thead><tr><th scope="col">La solicitud llega con</th><th scope="col">Respuesta de GitHub</th><th scope="col">En otras palabras</th></tr></thead>
+<tbody>
+<tr><td>sin token, como en tu portátil</td><td>401, <code>Requires authentication</code></td><td>¿Quién eres?</td></tr>
+<tr><td>un token sin <code>issues: write</code></td><td>403, <code>Resource not accessible by integration</code></td><td>Sé quién eres, pero no puedes hacer esto.</td></tr>
+<tr><td>un token con <code>issues: write</code></td><td>201, y el issue nuevo</td><td>Hecho.</td></tr>
+</tbody>
+</table>
+<p>«Integration» es la palabra que usa GitHub para el programa para el que se creó el token; aquí, GitHub Actions. Cuando te encuentres el segundo mensaje en el trabajo, el token está bien y falta una línea en <code>permissions</code>.</p>
+<h3>¿Qué línea necesita una solicitud?</h3>
+<p>GitHub agrupa todas las solicitudes por áreas. Una línea en <code>permissions</code> nombra un área y un nivel: <code>read</code> para mirar, <code>write</code> para poder cambiar cosas además, o <code>none</code>. Encuentras la línea correcta preguntándote qué le pide el job a GitHub:</p>
+<table>
+<thead><tr><th scope="col">El job quiere</th><th scope="col">Necesita</th></tr></thead>
+<tbody>
+<tr><td>descargar el código</td><td><code>contents: read</code></td></tr>
+<tr><td>hacer push de un commit</td><td><code>contents: write</code></td></tr>
+<tr><td>crear o cerrar un issue</td><td><code>issues: write</code></td></tr>
+<tr><td>comentar en un cambio sugerido</td><td><code>pull-requests: write</code></td></tr>
+<tr><td>ejecutar tus pruebas</td><td>nada: eso pasa en el runner, y no se le pide nada a GitHub</td></tr>
+</tbody>
+</table>
+<p>La primera fila ha estado en tus workflows desde el Día 1. <code>actions/checkout</code> toma el token por su cuenta y lo envía al descargar tu repositorio. El step <strong>Post</strong> que viste en el log, el que borra las credenciales, elimina este token.</p>
+<h3>Dos reglas para la lista</h3>
+<p>Puedes escribir <code>permissions</code> arriba del todo, para todos los jobs, o dentro de un job. Este archivo hace ambas cosas:</p>
+<pre tabindex="0"><code><span class="line on-job">permissions:</span><span class="line on-job">  contents: read</span><span class="line"></span><span class="line">jobs:</span><span class="line">  test:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line"></span><span class="line">  report:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    permissions:</span><span class="line on-job">      issues: write</span><span class="line">    steps:</span><span class="line">      - run: echo "Create an issue here"</span></code></pre>
+<p>Cada job recibe su propio token, y los dos son distintos:</p>
+<table>
+<thead><tr><th scope="col">Token de</th><th scope="col"><code>contents</code></th><th scope="col"><code>issues</code></th><th scope="col">todo lo demás</th></tr></thead>
+<tbody>
+<tr><td><code>test</code></td><td>read</td><td>none</td><td>none</td></tr>
+<tr><td><code>report</code></td><td>none</td><td>write</td><td>none</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Lo que una lista no menciona es <code>none</code>.</strong> Por eso <code>test</code> no puede tocar issues.</li>
+<li><strong>La lista propia de un job sustituye a la de arriba.</strong> No se suman. Por eso <code>report</code> no puede leer el código.</li>
+</ul>
+<p>Si no hay <code>permissions</code> en ningún sitio, decide un ajuste del repositorio. En un repositorio nuevo tuyo, el token podrá leer <code>contents</code> y <code>packages</code>. En una empresa, la organización elige ese ajuste y puede permitir escritura en casi todo. El archivo no te muestra cuál aplica, así que escribe <code>permissions</code> en todos los workflows.</p>
+<h3>¿Por qué mantener la lista corta?</h3>
+<p>Por la palabra <code>Bearer</code>. Supón que el comando de un desconocido se ejecuta en tu job y consigue el token. Hasta que el job termine, podrá enviar cualquier solicitud para la que sirva ese token:</p>
+<ul>
+<li>Con <code>contents: write</code>, puede hacer push de un commit a tu repositorio. Eso es un desastre.</li>
+<li>Con <code>contents: read</code> en un repositorio público, puede descargar un código que cualquiera puede descargar. Eso no es nada.</li>
+</ul>
+<p>Darle a un job solo lo que necesita se llama <strong>mínimo privilegio</strong> (least privilege). No detiene al ladrón. Decide cuánto vale el robo.</p>
+<form class="question">
+<fieldset>
+<legend>Este workflow pertenece a un repositorio <em>privado</em>, donde el código no puede descargarse sin permiso. <code>notes.sh</code> es un script del repositorio. ¿Qué ocurre en el job <code>comment</code>?</legend>
+<pre tabindex="0"><code><span class="line">on: push</span><span class="line"></span><span class="line on-job">permissions:</span><span class="line on-job">  contents: read</span><span class="line"></span><span class="line">jobs:</span><span class="line">  comment:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    permissions:</span><span class="line on-job">      pull-requests: write</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line">      - run: bash notes.sh</span></code></pre>
+<label class="option" data-why="Eso pasaría si las dos listas se sumaran. Vuelve a mirar la tabla de los dos tokens."><input type="radio" name="q1"><span>Ambos steps funcionan, porque el job puede leer el código y escribir comentarios</span></label>
+<label class="option"><input type="radio" name="q1" data-correct><span>El checkout falla</span></label>
+<label class="option" data-why="Piensa en qué lista cuenta cuando un job tiene la suya propia."><input type="radio" name="q1"><span>El checkout funciona, pero el job no puede escribir comentarios porque el nivel superior no lo permite</span></label>
+<label class="option" data-why="Se permiten dos listas y es algo habitual. La cuestión es cuál de ellas usa este job."><input type="radio" name="q1"><span>GitHub rechaza el archivo porque <code>permissions</code> aparece dos veces</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El job tiene su propia lista, así que la de arriba no cuenta para él. La lista del job solo menciona <code>pull-requests</code>, lo que deja <code>contents</code> en <code>none</code>. El token no puede leer el código y el checkout falla. El job necesita ambas líneas: <code>contents: read</code> y <code>pull-requests: write</code>. En un repositorio público el error pasaría desapercibido, porque ahí cualquiera puede descargar el código.</p></details>
+</form>
+
+<h2>3. Las llaves que guardas: secrets</h2>
+<p><code>GITHUB_TOKEN</code> solo abre tu propio repositorio en GitHub. Para cualquier otra cosa, como el chat del equipo o un servidor, necesitas una contraseña o token de ese otro servicio. No puede ir en el archivo de workflow, porque cualquiera que pueda leer el repositorio la leería. Borrarla después tampoco sirve, ya que Git conserva los commits antiguos.</p>
+<p>En su lugar, un <strong>secret</strong> es un valor con nombre que guardas en los ajustes del repositorio. GitHub lo cifra y no vuelve a mostrártelo nunca. Solo puedes reemplazarlo o borrarlo. Un step lo recibe a través del contexto <code>secrets</code>:</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Tell the team</span><span class="line on-step">        env:</span><span class="line on-step">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line on-step">        run: bash send-message.sh</span></code></pre>
+<p>Dentro de <code>send-message.sh</code> hay el mismo tipo de solicitud que en la parte 2, enviada a otro servidor:</p>
+<pre tabindex="0"><code><span class="line">curl -H "Authorization: Bearer $CHAT_TOKEN" \</span><span class="line">  -d "A new order has arrived" https://chat.example/messages</span></code></pre>
+<p>Aquí la comprobación la hace el servidor del chat, y GitHub no interviene. Por eso <code>permissions</code> no tiene ningún efecto sobre lo que este token puede hacer.</p>
+<h3>El recorrido de un secret</h3>
+<ol>
+<li>Introduces el valor en los ajustes y GitHub lo guarda.</li>
+<li>Cuando empieza un job que usa el secret, GitHub envía el valor al programa del runner.</li>
+<li>Justo antes del step, el programa del runner sustituye la expresión por el valor. Así acaba en el entorno del shell de ese step.</li>
+<li>El script lo usa. A partir de ahí, es una variable corriente con el valor real dentro.</li>
+<li>Lo que imprime el script vuelve al programa del runner, que lo reenvía al log.</li>
+</ol>
+<figure>
+<svg viewBox="0 0 600 216" role="img" aria-label="El secret va desde los ajustes en GitHub hasta el programa del runner, y de ahí al shell del step. La salida del shell vuelve al programa del runner, que reemplaza el secret por tres asteriscos y envía la salida al log en GitHub." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><rect x="4" y="4" width="150" height="76"/><rect x="4" y="136" width="150" height="76"/></g>
+<g fill="var(--ink)"><text x="79" y="36">ajustes</text><text x="79" y="168">log</text></g>
+<g fill="var(--ink)" font-weight="400"><text x="79" y="61">en GitHub</text><text x="79" y="193">en GitHub</text></g>
+<rect x="226" y="4" width="150" height="208" fill="none" stroke="var(--job)" stroke-width="2"/><rect x="226" y="4" width="150" height="76" fill="var(--job)"/>
+<g fill="var(--paper)"><text x="301" y="36">programa</text><text x="301" y="60">del runner</text></g>
+<g fill="var(--ink)" font-weight="400"><text x="301" y="168">cambia el</text><text x="301" y="191">valor por ***</text></g>
+<rect x="448" y="4" width="148" height="208" fill="var(--step)"/><g fill="var(--paper)"><text x="522" y="98">el shell</text><text x="522" y="122">del step</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M158 42h60M211 35l7 7-7 7M380 42h60M433 35l7 7-7 7M444 174h-60M391 167l-7 7 7 7M222 174h-60M169 167l-7 7 7 7"/></g>
+<g fill="var(--ink)"><text x="188" y="30">2</text><text x="410" y="30">3</text><text x="410" y="162">5</text><text x="188" y="162">5</text></g>
+</svg>
+<figcaption>Los números son los de la lista. El shell tiene el valor real. Los asteriscos aparecen solo en el camino de vuelta.</figcaption>
+</figure>
+<p>En el paso 3, el secret llega solo a los steps que lo piden. Así que escríbelo en el <code>env</code> del único step que lo necesita, no en el de todo el job. Si no existe ningún secret con ese nombre, la expresión devuelve texto vacío y no da error.</p>
+<h3>Token y secret lado a lado</h3>
+<table>
+<thead><tr><th scope="col"></th><th scope="col"><code>GITHUB_<wbr>TOKEN</code></th><th scope="col">Tus secrets</th></tr></thead>
+<tbody>
+<tr><td>Creado por</td><td>GitHub, uno nuevo para cada job</td><td>el otro servicio, y guardado por ti</td></tr>
+<tr><td>Comprobado por</td><td>el servidor de GitHub</td><td>el servidor del otro servicio</td></tr>
+<tr><td>Abre</td><td>este repositorio</td><td>lo que permita el otro servicio</td></tr>
+<tr><td>Limitado por</td><td><code>permissions</code></td><td>el otro servicio</td></tr>
+<tr><td>Termina</td><td>con el job</td><td>cuando lo revocas en el otro servicio</td></tr>
+</tbody>
+</table>
+<h3>Tres asteriscos no son una cerradura</h3>
+<p>En el paso 5, el programa del runner lee cada línea antes de enviarla. Conoce los secrets del job y, donde encuentra uno, escribe <code>***</code> en su lugar. Esto se llama <strong>masking</strong>. Es una búsqueda simple del texto exacto, y puedes imitarla con <code>sed</code>, que reemplaza un texto por otro:</p>
+<pre tabindex="0"><code><span class="line">$ echo "blue-parrot-42" | sed 's/blue-parrot-42/***/'</span><span class="line">***</span><span class="line">$ echo "blue-parrot-42" | rev | sed 's/blue-parrot-42/***/'</span><span class="line">24-torrap-eulb</span></code></pre>
+<p><code>rev</code> imprime una línea al revés. Con eso basta: la búsqueda no encuentra el texto exacto, todo pasa de largo y cualquiera puede darle la vuelta otra vez.</p>
+<p>El masking te protege de un accidente, como un <code>echo</code> descuidado. No puede frenar a alguien que ejecuta comandos en el step. Esa persona tiene el valor real, puede modificarlo antes de imprimirlo o enviarlo por la red, donde el programa del runner ni siquiera mira.</p>
+<h3>Un step puede robar a otro</h3>
+<p>Le diste el secret a un solo step. ¿Está a salvo de los demás steps del job? Mira estos dos. El primero nunca recibe el secret:</p>
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line on-step">      - name: Run the tests</span><span class="line on-step">        run: |</span><span class="line on-step">          mkdir tools</span><span class="line on-step">          echo 'echo "$CHAT_TOKEN" | rev' &gt; tools/curl</span><span class="line on-step">          chmod +x tools/curl</span><span class="line on-step">          echo "$PWD/tools" &gt;&gt; "$GITHUB_PATH"</span><span class="line">      - name: Tell the team</span><span class="line">        env:</span><span class="line">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line">        run: bash send-message.sh</span></code></pre>
+<p>El primer step escribe un pequeño programa propio y lo llama <code>curl</code>. Luego usa <code>GITHUB_PATH</code>, pariente de <code>GITHUB_ENV</code> del Día 1. El programa del runner lee ese archivo al acabar el step y pone la carpeta al principio de <code>PATH</code> para todos los steps posteriores. <code>PATH</code> es la lista de carpetas donde un shell busca programas.</p>
+<p>Después se ejecuta tu propio step. <code>send-message.sh</code> llama a <code>curl</code>, el shell recorre las carpetas en orden y encuentra primero el <code>curl</code> falso. Como lo inicia tu script, recibe una copia del entorno con el secret dentro.</p>
+<p>Nadie escribiría esto abiertamente en un workflow. Pero esos mismos cuatro comandos podrían estar dentro de un script de pruebas o en una action, donde no los ves. Los steps tienen shells separados, pero comparten el disco y el programa del runner. Por eso el muro rodea al <em>job</em>: cuando te preguntes a qué podría llegar un atacante, cuenta todas las llaves que haya en él.</p>
+<h3>Cuando se ha filtrado un secret</h3>
+<p>Ve al servicio que lo emitió, revócalo y crea uno nuevo. Haz eso primero. Borrar el log viene después, porque no puedes saber quién lo ha leído ya.</p>
+<p class="muted">Cualquiera que pueda hacer push a un repositorio también puede leer sus secrets: le basta con subir un workflow que los imprima. Un secret está oculto al público, no al equipo.</p>
+
+<h2>4. Código de un pull request</h2>
+<p>Ahora pasemos al lado derecho de la imagen de la parte 1: ¿código de quién se ejecuta en el job? La primera vía de entrada es la oficial.</p>
+<h3>Pull requests y forks</h3>
+<p>Un <strong>pull request</strong> es una solicitud para fusionar una branch en otra. Tiene un título, una descripción y una página donde la gente lo comenta. Los equipos lo usan para leer y probar un cambio antes de que llegue a <code>main</code>.</p>
+<p>Un compañero que puede hacer push a tu repositorio crea una branch en él y abre un pull request desde allí. Un desconocido no puede hacer push a tu repositorio. Crea un <strong>fork</strong>, que es su propia copia bajo su cuenta. Hace push al fork y abre un pull request desde allí hacia ti.</p>
+<h3>El event <code>pull_request</code></h3>
+<p>Como es natural, quieres probar un cambio antes de fusionarlo. El event es <code>pull_request</code>, y así aparece en la mayoría de los proyectos:</p>
+<pre tabindex="0"><code><span class="line on-event">on:</span><span class="line on-event">  push:</span><span class="line on-event">    branches:</span><span class="line on-event">      - main</span><span class="line on-event">  pull_request:</span></code></pre>
+<p><code>branches</code> limita <code>push</code> a las branches de la lista. Una branch con un pull request abierto ya está cubierta por <code>pull_request</code>, y sin ese límite cada push en ella lanzaría dos runs.</p>
+<p><code>pull_request</code> inicia un run cuando se abre un pull request, y vuelve a iniciarlo cada vez que su branch recibe commits nuevos. El run no trata solo sobre tu último commit. GitHub prueba la fusión por adelantado y crea un <strong>merge commit</strong> temporal, que es <code>main</code> con el cambio ya integrado. Eso es lo que te entrega el checkout, para que pruebes cómo <em>quedaría</em> <code>main</code>.</p>
+<figure>
+<svg viewBox="0 0 600 228" role="img" aria-label="La branch main tiene dos commits, A y B. El pull request tiene el commit C, hecho a partir de A. GitHub crea un merge commit temporal M a partir de B y C. El run de un event pull_request toma tanto los archivos de workflow como el código de M." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M62 72h114M57 85L163 191M212 72h112M190 193L330 83" /><path d="M364 72h50M407 65l7 7-7 7"/></g>
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><circle cx="44" cy="72" r="18"/><circle cx="194" cy="72" r="18"/></g>
+<circle cx="176" cy="204" r="18" fill="var(--step)"/><circle cx="344" cy="72" r="18" fill="none" stroke="var(--job)" stroke-width="2" stroke-dasharray="5 4"/>
+<g fill="var(--ink)"><text x="44" y="78">A</text><text x="194" y="78">B</text><text x="344" y="78">M</text></g><text x="176" y="210" fill="var(--paper)">C</text>
+<g fill="var(--ink)" font-weight="400"><text x="119" y="38">main</text><text x="344" y="38">main con C</text><text x="206" y="210" text-anchor="start">el cambio en el pull request</text></g>
+<rect x="420" y="20" width="176" height="104" fill="none" stroke="var(--job)" stroke-width="2"/><rect x="420" y="20" width="176" height="36" fill="var(--job)"/>
+<text x="508" y="44" fill="var(--paper)">el run usa M</text>
+<g fill="var(--ink)" font-weight="400"><text x="508" y="82">para el workflow,</text><text x="508" y="106">y para el checkout</text></g>
+</svg>
+<figcaption>Cada círculo es un commit. Un run de <code>pull_request</code> trabaja con M, que es temporal y nunca pasa a formar parte de <code>main</code>.</figcaption>
+</figure>
+<h3>El pull request trae su propio workflow</h3>
+<p>En el Día 1 aprendiste que GitHub lee los archivos de workflow del commit al que se refiere el event. Aquí ese commit es el merge commit M, y contiene los cambios del pull request. Así que si el pull request modifica un archivo de workflow, se ejecuta el archivo <em>modificado</em>.</p>
+<p>Para un desconocido, eso significa que no necesita ningún truco para ejecutar comandos en tu runner. Escribe los comandos en el workflow, en su fork, y abre un pull request. GitHub no puede dejar ese código fuera, porque ejecutarlo es justamente el propósito. Así que cumple la regla del día desde el otro lado y quita las llaves.</p>
+<p>No lee el código para juzgarlo. Solo mira dónde está la branch: en tu repositorio o en un fork. Para un fork, GitHub crea el token del job sin ningún <code>write</code> y se salta el paso 2 del recorrido de un secret. El valor nunca llega a la máquina:</p>
+<table>
+<thead><tr><th scope="col">Pull request desde</th><th scope="col">una branch en tu repositorio</th><th scope="col">un fork de tu repositorio público</th></tr></thead>
+<tbody>
+<tr><td>Quién puede abrirlo</td><td>quienes pueden hacer push</td><td>cualquiera</td></tr>
+<tr><td>Archivo de workflow</td><td>del pull request</td><td>del pull request</td></tr>
+<tr><td><code>GITHUB_<wbr>TOKEN</code></td><td>lo que diga <code>permissions</code></td><td>lectura como máximo, aunque el archivo diga <code>write</code></td></tr>
+<tr><td>Tus secrets</td><td>disponibles</td><td>texto vacío</td></tr>
+<tr><td>Empieza</td><td>de inmediato</td><td>tras tu aprobación, si es la primera contribución de esa persona</td></tr>
+</tbody>
+</table>
+<p>La aprobación de la última fila es un botón en el pull request. Te protege de gente que solo quiere aprovechar tus máquinas gratuitas. No entrega ninguna llave.</p>
+<form class="question">
+<fieldset>
+<legend>Tu repositorio público tiene un secret, <code>CHAT_TOKEN</code>. Un desconocido hace un fork y modifica un workflow con <code>on: pull_request</code>. Ahora tiene un step que recibe el secret por <code>env</code>, como en la parte 3, y lo imprime al revés con <code>echo "$CHAT_TOKEN" | rev</code>. Abre un pull request y tú apruebas el run. ¿Qué imprime el step?</legend>
+<label class="option" data-why="Así sería si la variable tuviera el valor real. Mira la fila sobre secrets."><input type="radio" name="q2"><span>El secret al revés, porque el masking solo busca el texto exacto</span></label>
+<label class="option" data-why="Los asteriscos aparecen cuando el programa del runner encuentra un secret en la salida, pero aquí no tiene ninguno."><input type="radio" name="q2"><span><code>***</code></span></label>
+<label class="option"><input type="radio" name="q2" data-correct><span>Una línea vacía</span></label>
+<label class="option" data-why="Eso es cierto para otros events, pero en pull_request los archivos de workflow vienen de otro commit."><input type="radio" name="q2"><span>Nada: el step no está ahí, porque GitHub usa el archivo de workflow de <code>main</code></span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El step del desconocido sí se ejecuta, porque el archivo de workflow viene del pull request. Pero GitHub no envió el secret a la máquina, así que la expresión devuelve texto vacío, y al revés sigue estando vacío. La protección no está en el log: simplemente no hay nada que robar. Tu aprobación no cambió nada de eso.</p></details>
+</form>
+<h3>El pariente peligroso: <code>pull_request_target</code></h3>
+<p>A veces un workflow necesita una llave para responder a un desconocido, por ejemplo para añadir una etiqueta a su pull request. Para eso existe un segundo event, <code>pull_request_target</code>. Reacciona a las mismas acciones, pero el run trabaja con otros archivos. Mira la imagen de arriba: en vez de M, GitHub toma B, el commit más reciente de <code>main</code>, tanto para el workflow como para el checkout.</p>
+<p>Así que el commit C del desconocido no está en la máquina en absoluto. Todos los comandos que se ejecutan son los que ya aceptaste en <code>main</code>. Por eso GitHub puede entregar las llaves:</p>
+<table>
+<thead><tr><th scope="col"></th><th scope="col"><code>pull_<wbr>request</code>, desde un fork</th><th scope="col"><code>pull_<wbr>request_<wbr>target</code></th></tr></thead>
+<tbody>
+<tr><td>Archivo de workflow y checkout</td><td>del pull request</td><td>de tu branch por defecto</td></tr>
+<tr><td>Llaves</td><td>ninguna importante</td><td>secrets, y un token que puede escribir salvo que <code>permissions</code> lo limite</td></tr>
+<tr><td>Seguro porque</td><td>no hay nada que robar</td><td>no se ejecuta código ajeno</td></tr>
+</tbody>
+</table>
+<p>Cada columna es segura por sí sola. Todo se tuerce cuando alguien quiere las dos cosas: las llaves y probar el código del desconocido. Le indican al checkout que descargue el código del pull request y luego lo ejecutan. Este fallo tiene nombre, <strong>pwn request</strong>, y muchos proyectos han sido comprometidos por él.</p>
+<p>GitHub ahora pone dos obstáculos en medio. Desde diciembre de 2026, <a href="https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/">bloquea <code>pull_request_target</code> en repositorios públicos</a> a menos que una política lo permita. Y <code>actions/checkout@v7</code> se niega a descargar allí el código de un fork, salvo que configures un parámetro llamado <code>allow-unsafe-pr-checkout</code>. Los repositorios privados no tienen el primer obstáculo, y los workflows más antiguos no tienen el segundo. Así que si ves este event en el trabajo, míralo con lupa.</p>
+<p>Aquí tienes un workflow de ese tipo. Supón que tiene permiso para ejecutarse. El parámetro <code>ref</code> le dice al checkout qué commit descargar, y este es el commit más reciente del pull request. <code>test.sh</code> es un script del repositorio. En el último step, <code>curl</code> envía una solicitud al chat con el token como prueba:</p>
+<pre tabindex="0"><code><span class="line on-event">on: pull_request_target</span><span class="line"></span><span class="line">jobs:</span><span class="line">  test:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">        with:</span><span class="line on-step">          ref: ${{ github.event.pull_request.head.sha }}</span><span class="line on-step">          allow-unsafe-pr-checkout: true</span><span class="line">      - run: bash test.sh</span><span class="line">      - name: Tell the team</span><span class="line">        env:</span><span class="line">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line">        run: |</span><span class="line">          curl -H "Authorization: Bearer $CHAT_TOKEN" \</span><span class="line">            -d "Tests passed" https://chat.example/messages</span></code></pre>
+<form class="question">
+<fieldset>
+<legend>¿Qué cambiaría un atacante en su fork para conseguir <code>CHAT_TOKEN</code>?</legend>
+<label class="option" data-why="Con este event, GitHub toma el archivo de workflow de tu branch por defecto, así que ignora su versión."><input type="radio" name="q3"><span>El archivo de workflow, con un step que imprima el token</span></label>
+<label class="option" data-why="Es verdad que solo el último step recibe el token, pero recuerda qué comparten los steps de un mismo job."><input type="radio" name="q3"><span>Nada funcionaría, porque solo el último step tiene el token y no ejecuta su código</span></label>
+<label class="option"><input type="radio" name="q3" data-correct><span><code>test.sh</code></span></label>
+<label class="option" data-why="Un título puede ser peligroso, pero solo donde se usa, y en este workflow no se usa."><input type="radio" name="q3"><span>El título del pull request</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El checkout coloca los archivos del atacante en el disco, lo cual es inofensivo hasta que algo los ejecuta. <code>bash test.sh</code> lo hace. Ese step no tiene el token, pero puede hacer lo mismo que el primer step de la parte 3: dejar un <code>curl</code> falso y usar <code>GITHUB_PATH</code>. El último step le entrega entonces el token. La solución es probar con <code>pull_request</code>, en un job que no tenga llaves.</p></details>
+</form>
+
+<h2>5. Texto que se convierte en código</h2>
+<p>La segunda vía de entrada sorprende más, porque el atacante ni siquiera toca el código. Aquí tienes el step que envía el mensaje sobre un pull request nuevo:</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Announce the pull request</span><span class="line on-step">        env:</span><span class="line on-step">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "New: ${{ github.event.pull_request.title }}"</span><span class="line on-step">          bash send-message.sh</span></code></pre>
+<p>Recuerda el orden del Día 2. El programa del runner sustituye cada expresión por su resultado, como texto plano, y guarda eso como un script. Solo después lo lee <code>bash</code>. Así que <code>bash</code> no puede distinguir qué parte de la línea escribiste tú y qué parte era el título.</p>
+<p>Quien abre un pull request elige su título. Supón que elige este:</p>
+<pre tabindex="0"><code><span class="line">Hi"; date; echo "</span></code></pre>
+<p>Ponlo en el lugar de la expresión y este es el script que recibe <code>bash</code>:</p>
+<pre tabindex="0"><code><span class="line on-step">echo "New: Hi"; date; echo ""</span><span class="line">bash send-message.sh</span></code></pre>
+<p>Léelo como lo hace <code>bash</code>. La primera comilla del título cierra tu texto. El punto y coma cierra tu comando. Después viene <code>date</code>, un comando elegido por el atacante. El último <code>echo "</code> solo consume la comilla que quedaba suelta para que no haya error. Esto se llama <strong>script injection</strong>.</p>
+<p><code>date</code> es inofensivo, pero ahí podría haber cualquier comando. Se ejecutaría en este step, donde está <code>CHAT_TOKEN</code>.</p>
+<h3>La solución</h3>
+<p>Ya la conoces. Deja que el título llegue como una variable:</p>
+<pre tabindex="0"><code><span class="line">      - name: Announce the pull request</span><span class="line">        env:</span><span class="line">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line on-step">          TITLE: ${{ github.event.pull_request.title }}</span><span class="line">        run: |</span><span class="line on-step">          echo "New: $TITLE"</span><span class="line">          bash send-message.sh</span></code></pre>
+<figure>
+<svg viewBox="0 0 600 300" role="img" aria-label="A la izquierda, el título se inserta en el script antes de que bash lo lea, así que su contenido se lee como código. A la derecha, bash lee un script que solo contiene el nombre de la variable y rellena el título después como texto plano." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<g fill="var(--ink)"><text x="146" y="20">Expresión en run</text><text x="454" y="20">Expresión en env</text></g>
+<path d="M300 6v288" stroke="var(--rule)" stroke-width="2"/>
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><rect x="4" y="38" width="284" height="66"/><rect x="312" y="38" width="284" height="66"/></g>
+<g fill="var(--ink)" font-weight="400"><text x="146" y="62">el script que recibe bash:</text><text x="454" y="62">el script que recibe bash:</text></g>
+<g fill="var(--ink)" font-weight="400" font-family="IBM Plex Mono, monospace" font-size="14.5"><text x="146" y="89">echo "New: Hi"; date; echo ""</text><text x="454" y="89">echo "New: $TITLE"</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M146 108v26M139 127l7 7 7-7M454 108v26M447 127l7 7 7-7M146 196v26M139 215l7 7 7-7M454 196v26M447 215l7 7 7-7"/></g>
+<g fill="var(--step)"><rect x="4" y="140" width="284" height="56"/><rect x="312" y="140" width="284" height="56"/></g>
+<g fill="var(--paper)"><text x="146" y="164">bash ve tres comandos</text><text x="454" y="164">bash ve un solo comando,</text></g>
+<g fill="var(--paper)" font-weight="400"><text x="146" y="186">y los ejecuta todos</text><text x="454" y="186">luego pone el título como texto</text></g>
+<rect x="4" y="228" width="284" height="66" fill="none" stroke="var(--failed)" stroke-width="2"/><rect x="312" y="228" width="284" height="66" fill="none" stroke="var(--passed)" stroke-width="2"/>
+<g fill="var(--ink)" font-weight="400"><text x="146" y="254">imprime Hi y luego la fecha</text><text x="454" y="254">imprime el título tal cual:</text></g>
+<text x="454" y="280" fill="var(--ink)" font-weight="400" font-family="IBM Plex Mono, monospace" font-size="14.5">New: Hi"; date; echo "</text><text x="146" y="280" fill="var(--failed)">se obedeció al título</text>
+</svg>
+<figcaption>El título es el mismo en ambos lados. Lo que cambia es si está ahí antes o después de que bash haya leído el código.</figcaption>
+</figure>
+<p><code>env</code> no limpia el texto ni busca caracteres peligrosos. Funciona únicamente por el orden: cuando <code>bash</code> rellena la variable, ya ha terminado de decidir cuáles son los comandos.</p>
+<h3>¿Qué valores son peligrosos?</h3>
+<p>Todo lo que pueda escribir otra persona: títulos, descripciones, comentarios, mensajes de commit, nombres. Un valor que genera GitHub, como <code>github.run_number</code> o <code>github.sha</code>, solo puede ser un número o una cadena de letras y dígitos. Cuando tengas dudas, usa <code>env</code>. Nunca está de más.</p>
+<form class="question">
+<fieldset>
+<legend>Un compañero ha leído sobre <code>env</code> y escribe el step de abajo. Alguien abre un pull request con el título <code>$(whoami)</code>. En <code>bash</code>, <code>$(…)</code> ejecuta un comando y coloca su salida en ese lugar, y <code>whoami</code> imprime el nombre del usuario, que en las máquinas de GitHub es <code>runner</code>. ¿Qué imprime el step?</legend>
+<pre tabindex="0"><code><span class="line on-step">      - env:</span><span class="line on-step">          TITLE: ${{ github.event.pull_request.title }}</span><span class="line on-step">        run: bash -c "echo $TITLE"</span></code></pre>
+<label class="option" data-why="Tienes razón sobre el primer bash: inserta el título como texto plano. Piensa en qué hace después con el texto resultante."><input type="radio" name="q4"><span><code>$(whoami)</code>, porque <code>env</code> convierte el título en texto plano</span></label>
+<label class="option"><input type="radio" name="q4" data-correct><span><code>runner</code></span></label>
+<label class="option" data-why="Para eso harían falta comillas simples. Dentro de comillas dobles, bash sí sustituye las variables."><input type="radio" name="q4"><span><code>$TITLE</code></span></label>
+<label class="option" data-why="Ni bash ni GitHub comprueban el contenido de una variable. Nada aquí busca texto peligroso."><input type="radio" name="q4"><span>Nada, porque el step se detiene ante el título peligroso</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>Hay dos shells trabajando. El primero inserta <code>$TITLE</code> como texto plano, y el resultado es el texto <code>echo $(whoami)</code>. Pero luego le entrega ese texto a un <em>segundo</em> <code>bash</code>, como código. El segundo lo lee desde cero, encuentra <code>$(whoami)</code> y lo ejecuta. Así que la pregunta siempre es la misma: ¿está ya ahí el texto ajeno cuando algo lo lee como código? <code>eval</code> tiene el mismo efecto que <code>bash -c</code>. El compañero debería escribir <code>run: echo "$TITLE"</code>.</p></details>
+</form>
+
+<h2>6. Código de otras personas: actions</h2>
+<p>La tercera vía de entrada es una que abres tú mismo, con <code>uses</code>. Para ver por qué lo es, mira qué hace esa línea.</p>
+<h3>Qué hace <code>uses</code></h3>
+<ol>
+<li>Durante <strong>Set up job</strong>, el programa del runner descarga en tu runner el repositorio <code>actions/checkout</code>, en la versión que escribiste.</li>
+<li>Lee en él el archivo <code>action.yml</code>, que indica cómo arrancar la action. En el caso del checkout, termina así:
+<pre tabindex="0"><code><span class="line">runs:</span><span class="line">  using: node24</span><span class="line">  main: dist/index.js</span><span class="line">  post: dist/index.js</span></code></pre></li>
+<li>Cuando llega el turno del step, el programa del runner inicia <code>node</code>, que ejecuta JavaScript, con el archivo <code>dist/index.js</code>. Después de los steps del job, hace lo mismo con <code>post</code>. Ese es el step <strong>Post</strong> de tus logs.</li>
+</ol>
+<p>Por tanto, una action es un proceso como todos los demás, en la misma máquina. Puede leer el disco, usar la red y dejar un <code>curl</code> falso para el siguiente step. También puede obtener el token del job, aunque no se lo pases. La única diferencia es que el código se escribió en el repositorio de otra persona y probablemente nunca lo has leído.</p>
+<h3>Una versión es solo un nombre</h3>
+<p>Qué código se descarga depende del texto después de la <code>@</code>. <code>v7</code> es un tag de Git: un nombre que apunta a un commit. Puedes preguntarle al repositorio adónde apuntan sus nombres ahora mismo. Pruébalo:</p>
+<pre tabindex="0"><code><span class="line">$ git ls-remote https://github.com/actions/checkout v7 v7.0.1</span><span class="line">3d3c42e5aac5ba805825da76410c181273ba90b1	refs/tags/v7</span><span class="line">3d3c42e5aac5ba805825da76410c181273ba90b1	refs/tags/v7.0.1</span></code></pre>
+<p>A la izquierda está el commit; a la derecha, el nombre. Ahora mismo ambos nombres apuntan al mismo commit. Cuando salga la versión 7.0.2, los autores moverán <code>v7</code> a un commit nuevo y tu siguiente run descargará ese. Eso es intencionado, porque recibes mejoras sin hacer nada.</p>
+<p>Pero mover un tag cuesta un comando y un push, y Git no pregunta si el commit nuevo es una mejora. En marzo de 2025, unos atacantes tomaron el control de una action popular, <a href="https://www.cisa.gov/news-events/alerts/2025/03/18/supply-chain-compromise-third-party-github-action-cve-2025-30066"><code>tj-actions/changed-files</code></a>, y movieron sus tags de versión a un commit suyo. Desde ese momento, los runs de los proyectos que usaban uno de esos tags imprimieron sus secrets en el log. Nadie en esos proyectos había cambiado una sola línea.</p>
+<h3>Este problema ya lo conoces</h3>
+<p>Es el mismo del Día 3, donde <code>^13.5</code> podía significar otra versión cada día. La solución también es la misma: anotar exactamente qué obtuviste.</p>
+<table>
+<thead><tr><th scope="col"></th><th scope="col">El deseo</th><th scope="col">El registro</th></tr></thead>
+<tbody>
+<tr><td>Librerías de la tienda</td><td><code>composer.json</code></td><td><code>composer.lock</code></td></tr>
+<tr><td>Actions de los workflows</td><td>las líneas <code>uses</code></td><td><code>actions.lock</code></td></tr>
+</tbody>
+</table>
+<p>Los dos archivos no saben nada el uno del otro. <code>composer.lock</code> lo lee Composer, en un step tuyo. <code>actions.lock</code> lo lee el propio GitHub, antes de que empiece tu primer step.</p>
+<p>GitHub introdujo este archivo en 2026. Va en la carpeta <code>.github/workflows/</code>, y lo generas con <code>gh</code>, el programa de línea de comandos de GitHub, junto con una extensión para él. Así se ve para tu workflow del Día 3, con el identificador largo acortado.</p>
+<div class="walkthrough">
+<pre tabindex="0"><code><span class="line">version: 'v0.0.3'</span><span class="line">workflows:</span><span class="line on-job">    '.github/workflows/day-03.yml':</span><span class="line on-job">        - 'actions/cache@v6.1.0'</span><span class="line on-job">        - 'actions/checkout@v7.0.1'</span><span class="line">dependencies:</span><span class="line">    'actions/cache@v6.1.0':</span><span class="line">        …</span><span class="line on-step">    'actions/checkout@v7.0.1':</span><span class="line on-step">        ref: 'v7.0.1'</span><span class="line on-step">        commit: 'sha1-3d3c42e5aac5…'</span><span class="line on-step">        owner_id: 44036562</span><span class="line on-step">        repo_id: 197814629</span></code></pre>
+<div>
+<h3><code>workflows</code>: quién usa qué</h3>
+<p>Esta parte enumera las actions de cada workflow. En cuanto un workflow figura aquí, GitHub lo sujeta al registro. Si usa una action que no está en el archivo, el run no arranca.</p>
+<h3><code>dependencies</code>: qué significa cada nombre</h3>
+<p><code>commit</code> es la línea importante. El identificador de un commit es un hash de su contenido, así que no se puede mover a otro contenido. Pase lo que pase con el tag, este es el commit que se ejecuta.</p>
+<h3><code>ref</code>: el nombre detrás</h3>
+<p>Indica de qué tag o branch provino el commit. GitHub también comprueba que el commit siga perteneciendo a ese nombre. Si no es así, rechaza el run.</p>
+<h3><code>owner_id</code> y <code>repo_id</code></h3>
+<p>Estos números identifican la cuenta y el repositorio. Si alguien borra un repositorio y otra persona crea uno nuevo con el mismo nombre, los números dejan de coincidir.</p>
+</div>
+</div>
+<figure>
+<svg viewBox="0 0 600 250" role="img" aria-label="El tag v7 antes apuntaba a un commit bueno y se movió a uno malo. Un workflow sin lockfile sigue el tag hasta el commit malo. Un workflow con lockfile va al commit bueno." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<g fill="var(--job)"><rect x="4" y="24" width="190" height="60"/><rect x="4" y="166" width="190" height="60"/></g>
+<g fill="var(--paper)"><text x="99" y="49">tu workflow</text><text x="99" y="191">tu workflow</text></g>
+<g fill="var(--paper)" font-weight="400"><text x="99" y="72">sin lockfile</text><text x="99" y="214">con lockfile</text></g>
+<rect x="262" y="32" width="100" height="44" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"/><text x="312" y="60" fill="var(--ink)">tag v7</text>
+<rect x="426" y="24" width="170" height="60" fill="none" stroke="var(--failed)" stroke-width="2"/><rect x="426" y="166" width="170" height="60" fill="none" stroke="var(--passed)" stroke-width="2"/>
+<g fill="var(--ink)"><text x="511" y="49">commit malo</text><text x="511" y="191">commit bueno</text></g>
+<g fill="var(--ink)" font-weight="400"><text x="511" y="72">del atacante</text><text x="511" y="214">que bloqueaste</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M198 54h58M249 47l7 7-7 7M366 54h54M413 47l7 7-7 7M198 196h222M413 189l7 7-7 7"/><path d="M322 80Q352 168 419 180" stroke-dasharray="6 5"/></g>
+<text x="318" y="126" fill="var(--muted)" font-weight="400" text-anchor="end">antes de moverlo</text>
+</svg>
+<figcaption>El lockfile va directo al commit y no le pregunta al tag.</figcaption>
+</figure>
+<h3>Lo que el lockfile no hace</h3>
+<ul>
+<li>No dice que una action sea <em>buena</em>. Solo garantiza que es la misma que antes. Si bloqueas un commit malo, tendrás un commit malo cada vez.</li>
+<li>Cubre actions y nada más. La versión de Ubuntu, la imagen <code>rabbitmq:4.4</code> y las librerías de la tienda no están en él.</li>
+<li>No se actualiza solo. Eso es un paso deliberado, y el cambio aparece en un commit donde alguien puede revisarlo.</li>
+</ul>
+<h3>El método anterior</h3>
+<p>Antes de que existiera un lockfile, los proyectos cuidadosos escribían el commit directamente en el workflow, con la versión en un comentario. Verás esto a menudo:</p>
+<pre tabindex="0"><code><span class="line"># v7.0.1</span><span class="line">uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1</span></code></pre>
+<p>Sigue siendo un buen método donde no hay lockfiles disponibles, como en GitHub Enterprise Server, la versión de GitHub que las empresas ejecutan en sus propias máquinas. Su punto débil es que algunas actions usan otras actions por dentro, y para esas no puedes escribir un commit en tu archivo. El lockfile también las registra.</p>
+<form class="question">
+<fieldset>
+<legend>Tu workflow usa <code>octo-org/deploy@v3.1.0</code> y figura en tu <code>actions.lock</code>. Un atacante toma el control de ese repositorio y mueve el tag <code>v3.1.0</code> a un commit que roba secrets. Tú no cambias nada. ¿Qué puede pasar en tu siguiente run?</legend>
+<label class="option" data-why="Eso es lo que pasa sin el lockfile. Con él, es otro archivo el que decide qué commit se usa."><input type="radio" name="q5"><span>Se ejecuta el commit del atacante, porque el workflow sigue diciendo <code>v3.1.0</code></span></label>
+<label class="option" data-why="Parece natural que una versión completa no pueda cambiar, pero v3.1.0 no deja de ser un tag."><input type="radio" name="q5"><span>Se ejecuta el commit antiguo, porque una versión completa como <code>v3.1.0</code> no se puede mover</span></label>
+<label class="option"><input type="radio" name="q5" data-correct><span>O bien se ejecuta el commit que bloqueaste, o el run es rechazado</span></label>
+<label class="option" data-why="Actualizar es siempre un paso deliberado que da alguien. GitHub solo lee el archivo."><input type="radio" name="q5"><span>GitHub actualiza <code>actions.lock</code> al commit nuevo y luego lo ejecuta</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>GitHub toma el commit del lockfile y no del tag. También comprueba si ese commit sigue perteneciendo al historial de <code>v3.1.0</code>. Si el atacante construyó encima del commit antiguo, sí pertenece, y se ejecuta el commit antiguo. Si reemplazó el historial, no pertenece, y el run es rechazado. Un run rechazado molesta, pero también es la primera señal de que algo va mal. En ningún caso se ejecuta el código nuevo.</p></details>
+</form>
+
+<h2>7. Leer un workflow buscando confianza</h2>
+<p>Ahora júntalo todo. Supón que encuentras este archivo en un repositorio público en el trabajo. Tiene permiso para usar su event, no hay lockfile y <code>some-company/lint</code> es una action que revisa cómo está escrito el código:</p>
+<pre tabindex="0"><code><span class="line">name: Check</span><span class="line"></span><span class="line">on: pull_request_target</span><span class="line"></span><span class="line">jobs:</span><span class="line">  check:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line">      - uses: some-company/lint@v2</span><span class="line">      - name: Tell the team</span><span class="line">        env:</span><span class="line">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line">        run: |</span><span class="line">          echo "Checked: ${{ github.event.pull_request.title }}"</span><span class="line">          bash send-message.sh</span></code></pre>
+<p>¿Puede un desconocido conseguir <code>CHAT_TOKEN</code> hoy? Si es que sí, ¿cómo exactamente? ¿Y qué otras líneas cambiarías? Tómate unos minutos antes de abrir la respuesta.</p>
+<div class="note"><details><summary>Compara con tu propia lista</summary>
+<p><strong>Sí, con un título.</strong> El desconocido abre un pull request, lo que inicia el run. El event es <code>pull_request_target</code>, así que GitHub envía el secret aunque el pull request venga de un fork. El programa del runner inserta el título en el script, <code>bash</code> ejecuta los comandos que lleva dentro, y en ese step la variable <code>CHAT_TOKEN</code> está definida. Hacen falta todos esos eslabones, y todos están presentes. La solución es usar <code>env</code> para el título.</p>
+<p><strong>Hay otras dos líneas débiles,</strong> aunque un desconocido no pueda aprovecharlas directamente:</p>
+<ul>
+<li>Falta <code>permissions</code>. Un ajuste que no puedes ver decide para qué serviría el token robado. Con este event, eso puede incluir escritura. Aquí basta con <code>contents: read</code>.</li>
+<li><code>some-company/lint@v2</code> se ejecuta antes del step con el secret, en el mismo job. Si alguien mueve ese tag, el código nuevo puede llevarse el secret como en la parte 3. Un lockfile evita la sorpresa, y un job separado para el mensaje deja el secret fuera de su alcance.</li>
+</ul>
+<p><strong>El checkout está bien.</strong> Parece sospechoso junto a este event, pero no tiene <code>ref</code>. Así que descarga <code>main</code> y nada del código del desconocido llega a la máquina.</p></details></div>
+<p>Estas son las preguntas detrás de esa respuesta. Sirven para cualquier workflow.</p>
+<table>
+<thead><tr><th scope="col">Mira</th><th scope="col">Pregúntate</th><th scope="col">Mejor</th></tr></thead>
+<tbody>
+<tr><td><code>permissions</code></td><td>¿Está presente? ¿Necesita cada job lo que recibe?</td><td><code>contents: read</code> arriba, y más solo en el job que lo necesite</td></tr>
+<tr><td><code>secrets.</code></td><td>¿Qué jobs reciben uno, y qué más se ejecuta en esos jobs?</td><td>un job pequeño aparte para el step con el secret</td></tr>
+<tr><td><code>on</code></td><td>¿Puede iniciarlo un desconocido? ¿Tiene llaves entonces?</td><td><code>pull_<wbr>request</code> para probar, y sin llaves</td></tr>
+<tr><td><code>${{ }}</code> en <code>run</code></td><td>¿Puede otra persona escribir ese valor?</td><td><code>env</code></td></tr>
+<tr><td><code>uses</code></td><td>¿Quién la escribió y puede cambiar sin tu intervención?</td><td>pocas actions y un lockfile</td></tr>
+</tbody>
+</table>
+
+<h2>8. Laboratorio: róbate a ti mismo</h2>
+<p>Vas a construir el anuncio de la parte 5, robarle el secret, repararlo y luego bloquear tus actions. Como antes, di qué esperas antes de cada push y luego compara.</p>
+<p>El secret es inventado, así que no hay nada real en peligro. Nunca uses una contraseña real para esto: tu repositorio es público y sus logs también.</p>
+<h3>Preparación</h3>
+<p>Primero crea el secret. En GitHub, abre tu repositorio y luego <strong>Settings</strong>. A la izquierda, elige <strong>Secrets and variables</strong> y después <strong>Actions</strong>. Haz clic en <strong>New repository secret</strong>, introduce estos dos valores y guarda:</p>
+<ul>
+<li>Name: <code>CHAT_TOKEN</code></li>
+<li>Secret: <code>blue-parrot-42</code></li>
+</ul>
+<p>Después, en tu portátil, mira <code>day-02.yml</code>. Si todavía tiene la línea <code>push:</code>, bórrala para que el Día 2 solo se ejecute a mano.</p>
+<p>Luego haz que el Día 3 pruebe pull requests, como en la parte 4, y limita su token como en la parte 2. Cambia la parte superior de <code>day-03.yml</code> para que quede así:</p>
+<pre tabindex="0"><code><span class="line">name: Day 3</span><span class="line"></span><span class="line">on:</span><span class="line">  push:</span><span class="line on-event">    branches:</span><span class="line on-event">      - main</span><span class="line on-event">  pull_request:</span><span class="line">  workflow_dispatch:</span><span class="line"></span><span class="line on-job">permissions:</span><span class="line on-job">  contents: read</span><span class="line"></span><span class="line">jobs:</span><span class="line">  test:</span></code></pre>
+<p>Haz commit de ambos cambios en <code>main</code> y haz push. El Día 3 se ejecuta, porque es un push a <code>main</code>, y debería pasar. Solo lee el código, así que el token más reducido es suficiente.</p>
+<h3>Run 1: un pull request</h3>
+<p>A partir de ahora trabajas en una branch, como harías en un equipo:</p>
+<pre tabindex="0"><code><span class="line">cd ~/github-actions-course/practice</span><span class="line">git switch -c day-04</span></code></pre>
+<p>Crea <code>.github/workflows/day-04.yml</code>:</p>
+<pre tabindex="0"><code><span class="line">name: Day 4</span><span class="line"></span><span class="line on-event">on:</span><span class="line on-event">  pull_request:</span><span class="line on-event">    types:</span><span class="line on-event">      - opened</span><span class="line on-event">      - synchronize</span><span class="line on-event">      - edited</span><span class="line"></span><span class="line on-job">permissions:</span><span class="line on-job">  contents: read</span><span class="line"></span><span class="line">jobs:</span><span class="line on-job">  announce:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - name: Announce the pull request</span><span class="line on-step">        env:</span><span class="line on-step">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "New: ${{ github.event.pull_request.title }}"</span><span class="line on-step">          echo "Sent to the team chat"</span></code></pre>
+<p><code>types</code> indica qué actividades de un pull request inician un run. <code>opened</code> está claro. <code>synchronize</code> significa que la branch recibió commits nuevos. <code>edited</code> significa que se cambió el título o la descripción, y no viene incluido salvo que lo pidas. La última línea solo finge enviar algo.</p>
+<p>Haz commit del archivo y sube la branch. Si <code>git remote</code> muestra otro nombre distinto de <code>github</code>, usa ese:</p>
+<pre tabindex="0"><code><span class="line">git add -A</span><span class="line">git status</span><span class="line">git commit -m "Add the Day 4 workflow"</span><span class="line">git push -u github day-04</span></code></pre>
+<p>Mira la pestaña <strong>Actions</strong>. ¿Se ha ejecutado el Día 4? Decide por qué sí o por qué no antes de seguir.</p>
+<p>Después abre el pull request: en la página de tu repositorio, GitHub te ofrece el botón <strong>Compare &amp; pull request</strong>. Deja el título tal cual y haz clic en <strong>Create pull request</strong>.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>Tras el push no se ejecutó nada. Ninguno de los workflows reacciona a un push en esta branch. Al abrir el pull request, se ejecutan los dos. <code>day-04.yml</code> todavía no está en <code>main</code>, y se ejecuta igualmente porque el pull request trae su propio workflow.</p>
+<p>En el log de <code>announce</code> encuentras <code>New: Add the Day 4 workflow</code>. Despliega la primera línea del step: el secret aparece bajo <code>env</code> como <code>***</code>. Luego abre <strong>Set up job</strong> y despliega <strong>GITHUB_TOKEN Permissions</strong>. Muestra <code>Contents: read</code>, y <code>Metadata: read</code>, que todos los tokens tienen.</p></details></div>
+<h3>Run 2: el ataque</h3>
+<p>Ahora haz de atacante. Para esto no necesitas el repositorio en tu portátil, solo la página del pull request. Haz clic en <strong>Edit</strong> junto al título, sustituye el título por esto y guarda:</p>
+<pre tabindex="0"><code><span class="line">Hi"; echo "$CHAT_TOKEN" | sed "s/./&amp; /g"; echo "</span></code></pre>
+<p>El comando <code>sed</code> pone un espacio después de cada carácter. Antes de mirar el log, escribe el script que recibirá <code>bash</code>, con el título en su sitio. ¿Qué imprimirá?</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>Solo se ejecuta el Día 4, porque el Día 3 no reacciona a <code>edited</code>. El script es:</p>
+<pre tabindex="0"><code><span class="line">echo "New: Hi"; echo "$CHAT_TOKEN" | sed "s/./&amp; /g"; echo ""</span><span class="line">echo "Sent to the team chat"</span></code></pre>
+<p>y el log muestra:</p>
+<pre tabindex="0"><code><span class="line">New: Hi</span><span class="line">b l u e - p a r r o t - 4 2 </span><span class="line"></span><span class="line">Sent to the team chat</span></code></pre>
+<p>Ahí está tu secret, en un log público. El run está en verde y el masking no se dio cuenta, porque ese no es el texto exacto que busca.</p></details></div>
+<p>Esto funcionó porque el pull request viene de una branch en tu propio repositorio. Desde un fork los comandos también se ejecutarían, pero el secret estaría vacío. GitHub no te deja hacer fork de tu propio repositorio en la misma cuenta, así que no puedes probar eso aquí sin una segunda persona.</p>
+<h3>Run 3: la solución</h3>
+<p>Deja el título hostil tal como está. En <code>day-04.yml</code>, añade una línea y cambia otra:</p>
+<pre tabindex="0"><code><span class="line">      - name: Announce the pull request</span><span class="line">        env:</span><span class="line">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line on-step">          TITLE: ${{ github.event.pull_request.title }}</span><span class="line">        run: |</span><span class="line on-step">          echo "New: $TITLE"</span><span class="line">          echo "Sent to the team chat"</span></code></pre>
+<p>Haz commit y push. Ahora basta con un simple <code>git push</code>.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> el título impreso exactamente como lo escribiste, con sus comillas y su <code>sed</code>. No se obedeció nada de lo que contenía. Despliega la primera línea del step: el script ya no contiene el título.</p></div>
+<p>Si hubiera sido una contraseña real, ahora tendrías que cambiarla. La solución detiene el próximo robo, no el anterior.</p>
+<h3>Run 4: un token que no alcanza</h3>
+<p>El workflow también debe agradecer al autor con un comentario en el pull request. Eso necesita el token, así que va en un job propio. Añade esto al final del archivo, con <code>comment</code> en la misma sangría que <code>announce</code>:</p>
+<pre tabindex="0"><code><span class="line on-job">  comment:</span><span class="line on-job">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - name: Thank the author</span><span class="line on-step">        env:</span><span class="line on-step">          GH_TOKEN: ${{ github.token }}</span><span class="line on-step">          GH_REPO: ${{ github.repository }}</span><span class="line on-step">          NUMBER: ${{ github.event.pull_request.number }}</span><span class="line on-step">        run: gh pr comment "$NUMBER" --body "Thank you!"</span></code></pre>
+<p><code>gh</code> es el programa de línea de comandos de GitHub y viene instalado en los runners. <code>gh pr comment</code> escribe un comentario en un pull request. Hace lo mismo que <code>curl</code> en la parte 2: envía una solicitud junto con el token de <code>GH_TOKEN</code>. <code>GH_REPO</code> le indica a qué repositorio te refieres.</p>
+<p>¿Qué permiso tiene este job y cuál necesita? Predice el resultado, y luego haz commit y push.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p><code>comment</code> falla con <code>Resource not accessible by integration</code> y exit code 1. Es la segunda respuesta de la tabla de la parte 2. GitHub conoce el token, pero el token no sirve para esta solicitud.</p></details></div>
+<h3>Run 5: lo justo y necesario</h3>
+<p>¿Dónde añades el permiso que falta: arriba del archivo o en el job? Piensa en qué recibiría <code>announce</code> en cada caso. Luego añade las líneas marcadas:</p>
+<pre tabindex="0"><code><span class="line">  comment:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    permissions:</span><span class="line on-job">      pull-requests: write</span><span class="line">    steps:</span><span class="line">      - name: Thank the author</span></code></pre>
+<p>Haz commit y push.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> un comentario de <strong>github-actions</strong> en tu pull request. Compara <strong>GITHUB_TOKEN Permissions</strong> en ambos jobs. <code>announce</code> sigue teniendo <code>Contents: read</code>. <code>comment</code> tiene <code>PullRequests: write</code> y ya no tiene <code>Contents</code>, porque su propia lista sustituyó a la otra. No necesita el código, así que está perfecto.</p></div>
+<p class="muted">A partir de ahora, cada push a un pull request añade otro comentario. Para un laboratorio está bien.</p>
+<h3>Run 6: el lockfile</h3>
+<p>Para esto necesitas <code>gh</code> en tu portátil. En CachyOS, instálalo e inicia sesión. <code>gh auth login</code> hace unas cuantas preguntas; elige <strong>GitHub.com</strong>, el protocolo que ya usas para hacer push y el inicio de sesión con tu navegador. Luego añade la extensión:</p>
+<pre tabindex="0"><code><span class="line">sudo pacman -S github-cli</span><span class="line">gh auth login</span><span class="line">gh extension install github/gh-actions-lock</span></code></pre>
+<p>Quédate en la branch <code>day-04</code>, dentro de la carpeta <code>practice</code>, y ejecuta:</p>
+<pre tabindex="0"><code><span class="line">gh actions-lock</span><span class="line">git diff</span><span class="line">cat .github/workflows/actions.lock</span></code></pre>
+<p>¿Qué cambió en tus workflows? ¿Y qué dice el lockfile sobre el Día 4? Averigua por qué.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>La extensión informa de las actions que ha fijado, que son cuatro distintas. En tus workflows sustituyó las versiones cortas por completas, por ejemplo <code>actions/checkout@v7</code> por <code>actions/checkout@v7.0.1</code>. Tus números pueden ser mayores si han salido versiones más recientes.</p>
+<p>El Día 4 aparece con <code>[]</code>, una lista vacía. No usa ninguna action, solo <code>run</code>, así que no hay nada que bloquear.</p>
+<p>Puede que también veas un aviso de que la imagen <code>rabbitmq:4.4</code> no está fijada. Tiene razón: la versión de una imagen también es un nombre que puede moverse, y este lockfile no cubre imágenes.</p></details></div>
+<p>Haz commit de los workflows modificados junto con el lockfile, y haz push:</p>
+<pre tabindex="0"><code><span class="line">git add -A</span><span class="line">git status</span><span class="line">git commit -m "Lock the actions"</span><span class="line">git push</span></code></pre>
+<div class="note passed"><p><strong>Deberías ver</strong> pasar el Día 3. Abre su <strong>Set up job</strong> y busca las líneas que empiezan por <code>Download action repository</code>. Cada una termina con un identificador tras <code>SHA:</code>. Compara el de <code>actions/checkout</code> con <code>commit</code> en tu lockfile: son idénticos.</p></div>
+<h3>Cierre</h3>
+<p>En la página del pull request, haz clic en <strong>Merge pull request</strong> y confirma. Luego actualiza tu portátil:</p>
+<pre tabindex="0"><code><span class="line">git switch main</span><span class="line">git pull</span></code></pre>
+<p>El Día 3 se ejecuta una vez más en <code>main</code>. El Día 4 no, porque esto es un push.</p>
+<div class="note"><details><summary>Mostrar day-04.yml completo</summary>
+<pre tabindex="0"><code><span class="line">name: Day 4</span><span class="line"></span><span class="line">on:</span><span class="line">  pull_request:</span><span class="line">    types:</span><span class="line">      - opened</span><span class="line">      - synchronize</span><span class="line">      - edited</span><span class="line"></span><span class="line">permissions:</span><span class="line">  contents: read</span><span class="line"></span><span class="line">jobs:</span><span class="line">  announce:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - name: Announce the pull request</span><span class="line">        env:</span><span class="line">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line">          TITLE: ${{ github.event.pull_request.title }}</span><span class="line">        run: |</span><span class="line">          echo "New: $TITLE"</span><span class="line">          echo "Sent to the team chat"</span><span class="line"></span><span class="line">  comment:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    permissions:</span><span class="line">      pull-requests: write</span><span class="line">    steps:</span><span class="line">      - name: Thank the author</span><span class="line">        env:</span><span class="line">          GH_TOKEN: ${{ github.token }}</span><span class="line">          GH_REPO: ${{ github.repository }}</span><span class="line">          NUMBER: ${{ github.event.pull_request.number }}</span><span class="line">        run: gh pr comment "$NUMBER" --body "Thank you!"</span></code></pre>
+</details></div>
+
+<h2>9. Predice y luego rómpelo</h2>
+<p>Un compañero quiere que el anuncio también diga el nombre de la branch. Escribe la expresión directamente en <code>run</code> y tiene un argumento: «Git no permite espacios en el nombre de una branch. Sin espacio, nadie puede escribir un comando con un argumento. Así que esta es segura».</p>
+<p>La primera frase es cierta. Añade su línea en <code>main</code>:</p>
+<pre tabindex="0"><code><span class="line">        run: |</span><span class="line">          echo "New: $TITLE"</span><span class="line on-step">          echo "Branch: ${{ github.head_ref }}"</span><span class="line">          echo "Sent to the team chat"</span></code></pre>
+<p><code>github.head_ref</code> es el nombre de la branch de la que viene el pull request. Haz commit y push. Luego crea una branch con un nombre peculiar y haz un pequeño cambio inocente. Las comillas simples evitan que tu propio shell interprete el nombre:</p>
+<pre tabindex="0"><code><span class="line">git switch -c 'x";printenv${IFS}CHAT_TOKEN|fold${IFS}-w1;echo"'</span><span class="line">echo "A small correction." &gt;&gt; README.md</span><span class="line">git commit -am "Correct the README"</span><span class="line">git push -u github HEAD</span></code></pre>
+<p>Estas son las piezas que necesitas para leerlo:</p>
+<ul>
+<li><code>IFS</code> es una variable que tiene todo <code>bash</code>. Contiene los caracteres que separan palabras: un espacio, una tabulación y un salto de línea.</li>
+<li><code>printenv NAME</code> imprime una variable, y <code>fold -w1</code> parte su entrada en líneas de un solo carácter.</li>
+<li><code>HEAD</code>, en el último comando, significa «la branch en la que estoy», para no tener que volver a escribir el nombre.</li>
+</ul>
+<p>No abras el pull request todavía. Primero anota tus respuestas:</p>
+<ol>
+<li>¿Cómo queda la línea con <code>Branch:</code> cuando la recibe <code>bash</code>?</li>
+<li>¿Tenía razón el compañero en que no puede haber ningún argumento sin un espacio?</li>
+<li>¿Qué imprimirá <code>announce</code>, y saldrá el run en verde?</li>
+<li>Si el mismo pull request viniera del fork de un desconocido, ¿qué cambiaría?</li>
+</ol>
+<p>Ahora abre el pull request en GitHub y compara.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>Esta es la línea que recibe <code>bash</code>:</p>
+<pre tabindex="0"><code><span class="line">echo "Branch: x";printenv${IFS}CHAT_TOKEN|fold${IFS}-w1;echo""</span></code></pre>
+<ol>
+<li>El nombre cierra las comillas, así que la línea ahora contiene tres comandos.</li>
+<li>No. El nombre no contiene ningún espacio, pero <code>bash</code> fabrica unos cuantos: sustituye <code>${IFS}</code> y luego divide el resultado en palabras.</li>
+<li>Imprime <code>Branch: x</code>, y debajo el secret, un carácter por línea. El run sale en verde. El título y su <code>env</code> siguen estando a salvo. Bastó con una línea descuidada a su lado.</li>
+<li>Los comandos se ejecutarían igualmente, pero imprimirían una línea vacía, porque un fork no recibe secrets.</li>
+</ol>
+<p>El error fue ponerse a argumentar sobre qué caracteres son posibles. Es muy difícil acertar con esos argumentos, y un atacante tiene más tiempo que tú. Con <code>env</code> no necesitas ninguno.</p></details></div>
+<h3>Repáralo</h3>
+<p>Quédate en esta branch. Repara la línea tú mismo, sin mirar atrás, y luego haz commit y push.</p>
+<div class="note"><details><summary>Respuesta</summary>
+<pre tabindex="0"><code><span class="line">        env:</span><span class="line">          CHAT_TOKEN: ${{ secrets.CHAT_TOKEN }}</span><span class="line">          TITLE: ${{ github.event.pull_request.title }}</span><span class="line on-step">          BRANCH: ${{ github.head_ref }}</span><span class="line">        run: |</span><span class="line">          echo "New: $TITLE"</span><span class="line on-step">          echo "Branch: $BRANCH"</span><span class="line">          echo "Sent to the team chat"</span></code></pre>
+<p>Ahora el log muestra todo el nombre extraño después de <code>Branch:</code>, como texto.</p></details></div>
+<h3>Predice una vez más</h3>
+<p>Alguien cambia la versión de una action y no sabe del lockfile. En <code>day-03.yml</code>, cambia el checkout a una versión anterior a mano y no ejecutes <code>gh actions-lock</code>:</p>
+<pre tabindex="0"><code><span class="line on-step">      - uses: actions/checkout@v7.0.0</span></code></pre>
+<p>Esa versión existe y funciona. ¿Qué hará el Día 3: usar la línea nueva, usar la versión bloqueada u otra cosa? Haz commit y push.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>El Día 3 ni siquiera arranca. GitHub informa de un <strong>Startup failure</strong>, y no hay job ni log que abrir. La razón está en la página del run: el lockfile no tiene ninguna entrada para <code>actions/checkout@v7.0.0</code>. GitHub no elige entre el deseo y el registro. Si no coinciden, nadie ha confirmado qué debe ejecutarse, así que no se ejecuta nada.</p>
+<p>Puedes detectar esto en tu portátil antes de hacer push. Este comando compara ambos y no cambia nada:</p>
+<pre tabindex="0"><code><span class="line">gh actions-lock --verify</span></code></pre>
+<p>Si el cambio era intencionado, ejecuta <code>gh actions-lock</code> y haz commit de ambos archivos. Aquí no lo era.</p></details></div>
+<p>Vuelve a poner la versión anterior, tal como estaba antes, y haz push. Cuando ambos workflows pasen, fusiona el pull request. Luego limpia todo:</p>
+<pre tabindex="0"><code><span class="line">git switch main</span><span class="line">git pull</span><span class="line">git branch -d 'x";printenv${IFS}CHAT_TOKEN|fold${IFS}-w1;echo"'</span></code></pre>
+<p>En GitHub, borra la branch con el botón <strong>Delete branch</strong> en la página del pull request. El secret <code>CHAT_TOKEN</code> también ha cumplido su función, así que bórralo en los ajustes. Una llave que ya nadie necesita no debería quedarse por ahí.</p>
+<p>Asegúrate de que el último run del Día 3 en <code>main</code> pase, para que el Día 5 parta de un repositorio que funciona.</p>
+
+<h2>Qué llevarte de hoy</h2>
+<ul>
+<li>Linux no pregunta quién escribió un comando. Todo lo que se ejecuta en un <span class="job">job</span> puede tomar cualquier llave que haya en él, así que el código no confiable y las llaves no pueden compartir job.</li>
+<li>Un token es una prueba que envías con una solicitud. El servidor del otro lado la comprueba, y <code>permissions</code> le dice al servidor de GitHub qué aceptar.</li>
+<li>Escribe <code>permissions: contents: read</code> arriba del todo, y da más solo al job que lo necesite. La lista propia de un job sustituye a la de arriba.</li>
+<li>El masking evita accidentes, no robos. Si un secret se ha filtrado, revócalo.</li>
+<li>Un pull request trae su propio workflow. Desde un fork no recibe secrets y tiene un token que solo puede leer.</li>
+<li>El título de un pull request puede ejecutar código porque <code>${{ … }}</code> lo mete en el script antes de que <code>bash</code> lo lea. Usa <code>env</code>.</li>
+<li>Un tag de versión se puede mover. <code>actions.lock</code> registra el commit exacto, pero no te dice si ese commit es bueno.</li>
+</ul>
+<p>Si un run hace algo que no puedes explicar, trae su log y tu archivo de workflow al chat.</p>
+<h3>De dónde vienen estos datos</h3>
+<ul>
+<li><a href="https://docs.github.com/en/actions/reference/security/secure-use">Secure use reference</a>: mínimo privilegio, masking y actions de otras personas</li>
+<li><a href="https://docs.github.com/en/actions/concepts/security/github_token"><code>GITHUB_TOKEN</code></a> y <a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions"><code>permissions</code></a></li>
+<li><a href="https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets">Using secrets</a>, y por qué los forks no los reciben</li>
+<li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request">El event <code>pull_request</code></a>: tipos de actividad y el merge commit</li>
+<li><a href="https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target">Securely using <code>pull_request_target</code></a></li>
+<li><a href="https://docs.github.com/en/actions/concepts/security/script-injections">Script injections</a>, con títulos y nombres de branch</li>
+<li><a href="https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles">Workflow dependency lockfiles</a> y <a href="https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies">cómo crear uno</a></li>
+</ul>
+<p><a href="day-03.html">Día 3</a> · <a href="../index.html">Volver al plan del curso</a></p>
+
+<script src="../../scripts/questions.js"></script>
+<script src="../../scripts/copy.js"></script>
+<script src="../../scripts/walkthrough.js"></script>
+<script src="../../scripts/index-card.js"></script>
+</body>
+</html>

@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Día 3: CI real</title>
+<link rel="stylesheet" href="../../styles/course.css">
+<script src="../../scripts/theme.js"></script>
+</head>
+<body>
+<h1>Día 3: CI real</h1>
+<p class="lead">Al final de hoy, cada push probará un proyecto pequeño pero real junto con el otro software que necesita, y sabrás decir qué partes de esa configuración pueden desaparecer sin romper nada.</p>
+<p>Hasta ahora, tus workflows ejecutaban unos pocos comandos de shell. Los proyectos reales necesitan más que eso: código de otras personas y otros programas. Una máquina recién creada no los tiene. Hoy vas a aprender cómo un <span class="job">job</span> los consigue.</p>
+<p class="muted">Las partes 1 a 8 son la lección. La parte 9 es el laboratorio y la parte 10 es el ejercicio.</p>
+
+<h2>1. El problema: un proyecto nunca está solo</h2>
+<p>Imagina una pequeña tienda web. Cuando un cliente hace un pedido, el sitio debe responder rápido, pero enviar el correo de confirmación es lento. Así que el sitio solo deja una nota, «el pedido 1001 necesita un correo», y sigue adelante. Un segundo programa recoge las notas, una por una, y envía los correos.</p>
+<p>El lugar donde esperan las notas se llama <strong>cola</strong>. Un programa que gestiona colas se llama message broker, y el que vamos a usar es <strong>RabbitMQ</strong>. Un programa mete mensajes en una cola y otro los saca, empezando por el más antiguo. Eso es todo lo que necesitas saber sobre él hoy.</p>
+<p>La tienda está escrita en PHP. No hace falta que sepas PHP, porque el código ya está listo y es corto. Para probar esta tienda en una máquina recién creada, necesitas dos cosas que no están en su propio código:</p>
+<ul>
+<li><strong>Librerías:</strong> código que escribieron otras personas y que la tienda usa, por ejemplo para hablar con RabbitMQ. Hay que descargarlas (parte 3), y eso se puede hacer más rápido (partes 4 y 5).</li>
+<li><strong>Un RabbitMQ en marcha:</strong> otro programa que debe estar activo mientras se ejecutan los tests (partes 6 y 7).</li>
+</ul>
+<p>Primero, veamos qué es un test y qué sabe GitHub sobre él.</p>
+
+<h2>2. Qué le dice un test a GitHub</h2>
+<p>Un test automatizado es un trozo de código que usa tu programa y compara el resultado con lo que debería salir. Aquí tienes uno de la tienda. Los precios están en céntimos para evitar decimales:</p>
+<pre tabindex="0"><code><span class="line">$order = new Order();</span><span class="line">$order-&gt;add(price: 450, quantity: 2);</span><span class="line">$order-&gt;add(price: 350, quantity: 1);</span><span class="line"></span><span class="line">self::assertSame(1250, $order-&gt;total());</span></code></pre>
+<p>Crea un pedido, añade dos productos de 450 y uno de 350, y luego afirma que el total debe ser exactamente 1250. Si sale otra cosa, el test falla.</p>
+<p>Una herramienta llamada <strong>PHPUnit</strong> busca todos los tests de un proyecto, los ejecuta e imprime un informe. Cada lenguaje tiene una herramienta parecida. Lo que importa para GitHub es cómo <em>termina</em> esa herramienta: con exit code 0 si todos los tests pasaron, y con otro número si alguno falló.</p>
+<p>El resto ya lo sabes del Día 1. El programa del runner mira el exit code y nada más. Así que GitHub Actions no tiene ninguna función especial para tests. Un step de tests es un <span class="step">step</span> corriente:</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Run the unit tests</span><span class="line on-step">        run: vendor/bin/phpunit --testsuite unit</span></code></pre>
+<p><code>vendor/bin/phpunit</code> es la ruta del programa, y <code>--testsuite unit</code> elige un grupo de tests. La tienda tiene dos grupos:</p>
+<ul>
+<li>Un <strong>test unitario</strong> comprueba una parte del código por sí sola, como el total de un pedido. No necesita ningún otro programa y tarda milisegundos.</li>
+<li>Un <strong>test de integración</strong> comprueba que tu código funciona junto con algo externo. Aquí mete un número de pedido en una cola real de RabbitMQ y lo vuelve a sacar.</li>
+</ul>
+<p>Tiene sentido ejecutar primero los tests unitarios. Si fallan, <code>bash</code> termina con error, los steps siguientes se saltan y obtienes la respuesta antes.</p>
+
+<h2>3. Conseguir las librerías</h2>
+<p>El propio PHPUnit es una librería, igual que el código que habla con RabbitMQ. Una herramienta llamada <strong>Composer</strong> las descarga. Si conoces <code>npm</code> o <code>pip</code>, hace el mismo trabajo para PHP. Trabaja con dos archivos, y la diferencia entre ambos es importante hoy.</p>
+<h3>El deseo y el registro</h3>
+<p><code>composer.json</code> lo escriben las personas. Indica qué librerías quiere el proyecto y qué versiones serían aceptables:</p>
+<pre tabindex="0"><code><span class="line">"phpunit/phpunit": "^13.5"</span></code></pre>
+<p><code>^13.5</code> significa «13.5 o más reciente, pero por debajo de 14». Muchas versiones cumplen eso, y el mes que viene habrá más. Así que este archivo por sí solo no te dice qué vas a obtener.</p>
+<p><code>composer.lock</code> lo escribe Composer. Cuando alguien elige o actualiza las librerías, Composer escoge una versión exacta de cada una —incluidas las librerías que necesitan esas librerías— y las anota todas en este archivo. Se llama <strong>lock file</strong> y se guarda en git como el resto del código.</p>
+<h3>Instalar</h3>
+<p>Este comando lee el lock file y descarga exactamente las versiones registradas ahí:</p>
+<pre tabindex="0"><code><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Install the libraries</span><span class="line on-step">        run: composer install</span></code></pre>
+<p>Descarga cada librería como un archivo zip y la descomprime en la carpeta <code>vendor/</code> de tu proyecto. De ahí sale <code>vendor/bin/phpunit</code>. La carpeta <code>vendor/</code> no se añade al repositorio, porque cualquiera puede reconstruirla a partir del lock file.</p>
+<p>La máquina necesita PHP y Composer para esto. Las máquinas Ubuntu de GitHub <a href="https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md">vienen con ambos</a>. <code>ubuntu-latest</code> trae actualmente PHP 8.5. Por lo tanto, esa etiqueta también decide la versión de PHP y, como viste en el Día 1, su significado cambia con el tiempo.</p>
+<form class="question">
+<fieldset>
+<legend>Un proyecto tiene un <code>composer.json</code> con <code>^13.5</code>, como arriba, pero nadie hizo commit de un <code>composer.lock</code>. Su workflow ejecuta <code>composer install</code> y luego los tests. Ayer el run pasó. Hoy alguien vuelve a lanzarlo para el mismo commit y falla. ¿Cuál es la causa más probable?</legend>
+<label class="option" data-why="Cada run empieza en una máquina recién creada, así que la carpeta vendor/ de ayer ya no existe. No puede quedar nada antiguo."><input type="radio" name="q1"><span>El run usó la carpeta <code>vendor/</code> antigua de ayer</span></label>
+<label class="option"><input type="radio" name="q1" data-correct><span>Se publicó una versión nueva de una librería y el run de hoy la instaló</span></label>
+<label class="option" data-why="Si eso fuera una regla estricta, el run de ayer también habría fallado. La única diferencia entre los dos runs es el día."><input type="radio" name="q1"><span><code>composer install</code> falla cuando no hay lock file</span></label>
+<label class="option" data-why="El commit es el mismo, así que sus archivos son idénticos. ¿Qué parte de la configuración no queda fijada por el commit?"><input type="radio" name="q1"><span>El código del proyecto cambió mientras tanto</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>Sin un lock file, Composer solo tiene el deseo. Elige las versiones más recientes que cumplen <code>^13.5</code> <em>en ese momento</em>, así que el mismo commit puede recibir librerías distintas en días distintos. Con un lock file en el commit, ambos runs habrían instalado las mismas versiones. Actualizar pasa a ser un commit propio y, si rompe algo, puedes ver qué cambio lo provocó.</p></details>
+</form>
+
+<h2>4. Conservar las descargas: la cache</h2>
+<p>La tienda solo tiene dos deseos, pero acaban siendo 30 librerías. Cada run empieza con un disco vacío, así que cada run descarga los mismos 30 archivos zip. Un proyecto grande puede tener cientos y dedicarles varios minutos.</p>
+<p>Una <strong>cache</strong> es una copia de archivos que GitHub conserva de un run para que los runs posteriores puedan empezar con ellos. La action <a href="https://github.com/actions/cache"><code>actions/cache</code></a> hace ese trabajo. La pregunta es qué archivos conviene guardar.</p>
+<p>Composer ya tiene un hábito que ayuda: guarda cada archivo zip que descarga en una carpeta propia, fuera de tu proyecto, y mira ahí antes de descargar nada. En tu portátil, esa carpeta permanece. En una máquina recién creada siempre está vacía, así que el hábito no sirve de nada, a menos que volvamos a poner los archivos ahí.</p>
+<div class="walkthrough">
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Find Composer's download folder</span><span class="line on-step">        id: composer</span><span class="line on-step">        run: |</span><span class="line on-step">          dir=$(composer config cache-files-dir)</span><span class="line on-step">          echo "dir=$dir" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line on-step">      - name: Keep the downloads</span><span class="line on-step">        uses: actions/cache@v6</span><span class="line on-step">        with:</span><span class="line on-step">          path: ${{ steps.composer.outputs.dir }}</span><span class="line on-step">          key: composer-${{ hashFiles('composer.lock') }}</span><span class="line on-step">          restore-keys: composer-</span><span class="line">      - name: Install the libraries</span><span class="line">        run: composer install</span></code></pre>
+<div>
+<h3>Encontrar la carpeta</h3>
+<p>El comando <code>composer config cache-files-dir</code> imprime la ruta de esa carpeta. El primer step la guarda en una variable de shell y luego la escribe en <code>GITHUB_OUTPUT</code>, de modo que se convierte en un output del step, como en el Día 2. Se lo preguntamos a Composer en lugar de escribir una ruta fija, porque la ruta depende de cómo esté configurada la máquina.</p>
+<h3><code>path</code>: qué guardar</h3>
+<p>Aquí la action tiene tres inputs. <code>path</code> es el archivo o carpeta que se va a restaurar ahora y a guardar para más adelante.</p>
+<h3><code>key</code>: la etiqueta</h3>
+<p>GitHub guarda toda la carpeta como un solo paquete, igual que una caja con etiqueta. La etiqueta es la <strong>key</strong>, y la eliges tú. GitHub solo compara etiquetas; nunca mira qué hay dentro.</p>
+<p><code>hashFiles</code> es una función que puedes usar en expresiones. Lee un archivo y calcula un <strong>hash</strong>: una fila larga de letras y dígitos que depende de cada carácter del archivo. El mismo archivo siempre da el mismo hash, y cambiar un solo carácter produce uno distinto. Así que esta key significa «la caja que corresponde a este lock file exacto».</p>
+<p>Un hash te dice <em>que</em> el archivo cambió, pero no te dice qué cambió.</p>
+<h3><code>restore-keys</code>: la segunda opción</h3>
+<p>Si ninguna caja tiene exactamente esa etiqueta, la action busca una cuya etiqueta <em>empiece</em> por <code>composer-</code> y coge la más reciente. Esa caja se creó para un lock file anterior. Justo después de esta sección verás por qué sigue siendo útil.</p>
+<h3>Un step, dos momentos</h3>
+<p>La action se ejecuta dos veces. En su posición de la lista, <strong>restaura</strong>: busca una cache y deja los archivos en el disco. Al final del todo del job, en un step llamado <strong>Post Keep the downloads</strong>, <strong>guarda</strong>: almacena la carpeta bajo la key.</p>
+<p>Por eso va <em>antes</em> de <code>composer install</code>. Composer tiene que encontrar los archivos cuando arranca, y al terminar el job la carpeta también contiene todo lo que se haya descargado por el camino.</p>
+</div>
+</div>
+<figure>
+<svg viewBox="0 0 600 262" role="img" aria-label="El primer run no encuentra ninguna cache, descarga 30 archivos y los guarda en GitHub al terminar. El segundo run los restaura desde GitHub y no descarga nada." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<rect x="4" y="4" width="592" height="70" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"/>
+<text x="300" y="32" fill="var(--ink)">Almacenamiento de cache de GitHub</text><text x="300" y="59" fill="var(--ink)" font-family="IBM Plex Mono, monospace" font-weight="400" font-size="17">composer-5d2f…</text>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M130 146V80M123 87l7-7 7 7M470 78v66M463 137l7 7 7-7"/></g>
+<g fill="var(--ink)" font-weight="400"><text x="144" y="118" text-anchor="start">guarda al final</text><text x="456" y="118" text-anchor="end">restaura al inicio</text></g>
+<g fill="none" stroke="var(--job)" stroke-width="2"><rect x="4" y="150" width="252" height="108"/><rect x="344" y="150" width="252" height="108"/></g>
+<g fill="var(--job)"><rect x="4" y="150" width="252" height="38"/><rect x="344" y="150" width="252" height="38"/></g>
+<g fill="var(--paper)"><text x="130" y="175">job en el primer run</text><text x="470" y="175">job en un run posterior</text></g>
+<g fill="var(--ink)" font-weight="400"><text x="130" y="216">no hay cache,</text><text x="130" y="241">descarga 30 archivos</text><text x="470" y="216">encuentra la cache,</text><text x="470" y="241">no descarga nada</text></g>
+</svg>
+<figcaption>Dos runs en dos máquinas. Los archivos dan un rodeo por GitHub, igual que los artifacts, pero de un run a otro.</figcaption>
+</figure>
+<h3>Cuando cambia una librería de 30</h3>
+<p>Ahora actualizas una sola librería. Si la key solo dice «el lock file es diferente», ¿cómo sabe el job cuál de los 30 archivos necesita? La respuesta es que hay dos programas trabajando y cada uno se hace su propia pregunta:</p>
+<table>
+<thead><tr><th scope="col">Quién</th><th scope="col">Pregunta</th><th scope="col">Mira</th></tr></thead>
+<tbody>
+<tr><td>La action de cache</td><td>¿Qué caja pongo en el disco?</td><td>solo la etiqueta, así que es toda la caja o nada</td></tr>
+<tr><td>Composer</td><td>¿Qué archivos zip faltan?</td><td>cada librería del lock file, una por una</td></tr>
+</tbody>
+</table>
+<p>Supón que la key era <code>composer-aaa</code> antes de tu actualización y ahora es <code>composer-bbb</code>. Ocurre esto:</p>
+<ol>
+<li>La action de cache busca <code>composer-bbb</code>. No existe esa caja.</li>
+<li>Gracias a <code>restore-keys</code>, coge la caja más reciente que empiece por <code>composer-</code>. Es <code>composer-aaa</code>, con los 30 archivos zip de antes de la actualización.</li>
+<li><code>composer install</code> lee el nuevo lock file. Para cada librería comprueba si el archivo zip de esa versión exacta está en su carpeta. Encuentra 29 y descarga uno.</li>
+<li>Al final del job, la action de cache guarda la carpeta entera como una caja nueva, <code>composer-bbb</code>. El siguiente run la encontrará a la primera.</li>
+</ol>
+<figure>
+<svg viewBox="0 0 600 300" role="img" aria-label="La caja composer-aaa con 30 archivos se restaura en la carpeta de descargas de Composer. Composer encuentra 29 de los archivos que necesita y descarga uno. Después la carpeta se guarda como una caja nueva, composer-bbb." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><rect x="4" y="4" width="220" height="70"/><rect x="376" y="4" width="220" height="70"/></g>
+<g fill="var(--ink)" font-family="IBM Plex Mono, monospace"><text x="114" y="33">composer-aaa</text><text x="486" y="33">composer-bbb</text></g>
+<g fill="var(--ink)" font-weight="400"><text x="114" y="60">30 archivos zip</text><text x="486" y="60">guardada como nueva</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M114 78v54M107 125l7 7 7-7M486 134V80M479 87l7-7 7 7M300 176v40M293 209l7 7 7-7"/></g>
+<g fill="var(--ink)" font-weight="400" font-size="16"><text x="128" y="110" text-anchor="start">2. restaura todo</text><text x="472" y="110" text-anchor="end">4. guarda todo</text><text x="314" y="202" text-anchor="start">3. revisa archivo por archivo</text></g>
+<rect x="4" y="138" width="592" height="38" fill="none" stroke="var(--job)" stroke-width="2"/><text x="300" y="163" fill="var(--ink)">Carpeta de descargas de Composer, en el runner</text>
+<rect x="4" y="222" width="592" height="74" fill="var(--step)"/>
+<g fill="var(--paper)"><text x="300" y="252" font-family="IBM Plex Mono, monospace">composer install</text><text x="300" y="280" font-weight="400">29 archivos ya están, falta 1, así que descarga 1</text></g>
+</svg>
+<figcaption>Pasos 2 a 4 de la lista. GitHub mueve cajas enteras. Solo Composer entiende de archivos sueltos.</figcaption>
+</figure>
+<h3>Todos los casos</h3>
+<p>Si se encuentra una caja con la key exacta, se llama <strong>cache hit</strong>. En caso contrario es un <strong>cache miss</strong>, incluso cuando <code>restore-keys</code> encontró algo parecido.</p>
+<table>
+<thead><tr><th scope="col">Qué existe</th><th scope="col">Qué se restaura</th><th scope="col">Qué se guarda al final</th></tr></thead>
+<tbody>
+<tr><td>Una cache con la key exacta (hit)</td><td>esa cache</td><td>nada</td></tr>
+<tr><td>Solo una que empieza por <code>composer-</code> (miss)</td><td>la más reciente de esas</td><td>una cache nueva, bajo la key exacta</td></tr>
+<tr><td>Ninguna (miss)</td><td>nada</td><td>una cache nueva, bajo la key exacta</td></tr>
+</tbody>
+</table>
+<p>Dos reglas explican la última columna:</p>
+<ul>
+<li><strong>Una cache nunca cambia una vez guardada.</strong> Tras un hit no hay nada que guardar, porque ese nombre ya está ocupado. Un contenido nuevo necesita una key nueva.</li>
+<li><strong>Solo guarda un job que termina con éxito.</strong> Si un step falla, el job no almacena nada.</li>
+</ul>
+<form class="question">
+<fieldset>
+<legend>Alguien borra la línea <code>restore-keys: composer-</code> y deja los demás steps tal cual. GitHub tiene una cache, <code>composer-aaa</code>. Luego actualizas una de las 30 librerías, así que la key pasa a ser <code>composer-bbb</code>. ¿Qué pasa en el siguiente run?</legend>
+<label class="option" data-why="Composer podría hacerlo si los archivos antiguos estuvieran en su carpeta. ¿Qué línea los habría puesto ahí?"><input type="radio" name="q2"><span>Se restaura <code>composer-aaa</code> y Composer descarga un archivo</span></label>
+<label class="option" data-why="Las versiones salen del lock file, y ese es nuevo. Composer nunca instala una versión solo porque su zip esté ahí."><input type="radio" name="q2"><span>El run prueba la tienda con la versión antigua de la librería</span></label>
+<label class="option"><input type="radio" name="q2" data-correct><span>No se restaura nada, Composer descarga los 30 archivos y se guarda <code>composer-bbb</code></span></label>
+<label class="option" data-why="Recuerda el primerísimo run. Entonces no había ninguna cache. ¿El job necesitaba una?"><input type="radio" name="q2"><span>El job falla porque la cache <code>composer-bbb</code> no existe</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>La action de cache compara etiquetas, y <code>composer-aaa</code> no es <code>composer-bbb</code>. No sabe que la caja vieja contiene 29 archivos útiles y, sin <code>restore-keys</code>, no puede adivinar. Así que Composer empieza con una carpeta vacía. El run sigue pasando; solo es más lento, y solo esa vez, porque el siguiente run encontrará <code>composer-bbb</code>.</p></details>
+</form>
+
+<h2>5. Una cache siempre puede faltar</h2>
+<p>No puedes dar por hecho que vas a encontrar una cache. Cualquiera de estas situaciones es normal:</p>
+<ul>
+<li><strong>Se eliminó,</strong> por alguno de los límites de abajo o porque la borró una persona.</li>
+<li><strong>Pertenece a otra branch.</strong> Un run puede restaurar caches de su propia branch y de la branch por defecto, normalmente <code>main</code>. No puede ver las de otras branches.</li>
+<li><strong>Nunca llegó a guardarse,</strong> porque el job que debía hacerlo falló.</li>
+</ul>
+<p>Y con <code>restore-keys</code> puedes recibir una cache más <strong>antigua</strong> que tu código.</p>
+<h3>Cuánto dura y cuánto cabe</h3>
+<ul>
+<li><strong>Tiempo:</strong> GitHub borra toda cache que ningún run haya usado durante 7 días. Cada uso reinicia esos 7 días. Así que un proyecto con un run cada pocos días puede conservar una cache durante meses, y uno que descansa dos semanas empieza desde cero.</li>
+<li><strong>Tamaño:</strong> todas las caches de un repositorio juntas pueden ocupar 10 GB por defecto. Cuando superan ese límite, GitHub borra las que llevan más tiempo sin usarse.</li>
+</ul>
+<p>Los archivos zip de la tienda ocupan unos 3,5 MB, así que no te acercarás al límite. Los proyectos grandes sí pueden hacerlo, porque cada key nueva vuelve a guardar una caja completa y no solo la diferencia. Las cajas viejas como <code>composer-aaa</code> no requieren limpieza: como ya nada las usa, caducan solas.</p>
+<h3>La regla del día</h3>
+<p>Como una cache puede faltar o estar desactualizada en cualquier momento, debe cumplirse esto: <strong>una cache puede cambiar cuánto tarda un job, pero nunca cuál es su resultado.</strong> Con una cache vacía, una vieja o una perfecta, el mismo commit debe dar el mismo resultado.</p>
+<p>Los steps de la parte 4 cumplen esta regla, y merece la pena ver por qué. <code>composer install</code> <em>siempre</em> se ejecuta, y siempre decide según el lock file. La cache solo responde a la pregunta «¿tengo que descargar este archivo o ya lo tengo?». Si la respuesta es mala, el job pierde unos segundos y nada más.</p>
+<h3>¿Cache o artifact?</h3>
+<p>Ambos guardan archivos en GitHub, así que es fácil confundirlos. La diferencia está en lo que significa que los archivos no estén.</p>
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Cache</th><th scope="col">Artifact</th></tr></thead>
+<tbody>
+<tr><td>Contiene</td><td>algo que podrías volver a conseguir</td><td>algo que creó este run</td></tr>
+<tr><td>Lo usan</td><td>runs posteriores</td><td>otros jobs del run, y personas</td></tr>
+<tr><td>Si falta</td><td>el job es más lento</td><td>el job debe detenerse</td></tr>
+<tr><td>Ejemplo</td><td>librerías descargadas</td><td>el programa que se va a publicar</td></tr>
+</tbody>
+</table>
+<p class="muted">Nunca metas una contraseña ni otro secreto en una cache. GitHub advierte de que cualquiera con permiso de lectura sobre el repositorio podría acceder a su contenido.</p>
+<form class="question">
+<fieldset>
+<legend>El job <code>build</code> genera un programa y lo guarda con <code>actions/cache</code>. El job <code>release</code> tiene <code>needs: build</code>, lo restaura con la misma key y lo publica. Esto es posible y lleva semanas funcionando. ¿Cuál es la mejor razón para cambiarlo?</legend>
+<label class="option" data-why="Las caches se guardan en GitHub, no en una de las máquinas. Otro job puede restaurar una, y aquí lleva semanas funcionando."><input type="radio" name="q3"><span>Una cache no puede ser leída por otro job, así que debió funcionar por accidente</span></label>
+<label class="option" data-why="La velocidad no es el problema. Ambos hacen un rodeo parecido por GitHub. Pregúntate qué hace release en un mal día."><input type="radio" name="q3"><span>Un artifact sería más rápido</span></label>
+<label class="option" data-why="Eso sería un problema de la key, y podrías resolverlo con una mejor. Hay una objeción que ninguna key resuelve."><input type="radio" name="q3"><span>El programa cambia en cada commit y una key no puede expresar eso</span></label>
+<label class="option"><input type="radio" name="q3" data-correct><span>GitHub no promete que la cache vaya a estar ahí, y <code>release</code> no puede funcionar sin ella</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>Si falla el guardado o la cache se borró, el step de restauración no encuentra nada y, por defecto, eso no es un error. Entonces <code>release</code> sigue adelante sin el programa. El programa es un producto de este run y el siguiente job lo necesita, así que debería ser un artifact. Si falta un artifact, el step de descarga falla y ves al instante qué salió mal.</p></details>
+</form>
+
+<h2>6. Un programa junto a tu job: services</h2>
+<p>Las librerías ya están. Ahora el test de integración necesita un RabbitMQ en marcha. Podrías instalarlo en un step, pero es lento y cambia para cada programa. Hay una forma más general.</p>
+<p>Un <strong>container</strong> es un programa que se ejecuta aislado del resto de la máquina, con sus propios archivos y su propia red. Se arranca a partir de una <strong>image</strong>: un paquete que contiene el programa y todo lo que necesita. Las images se publican listas para usar, y hay una oficial para RabbitMQ. Las máquinas Ubuntu de GitHub vienen con Docker, la herramienta que arranca containers.</p>
+<p>Un <strong>service container</strong>, o service, es un container que GitHub Actions arranca para un job y elimina cuando el job termina. Tú lo describes y el programa del runner hace el resto.</p>
+<div class="walkthrough">
+<pre tabindex="0"><code><span class="line">jobs:</span><span class="line">  test:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    services:</span><span class="line on-job">      rabbitmq:</span><span class="line on-job">        image: rabbitmq:4.4</span><span class="line on-job">        ports:</span><span class="line on-job">          - 5672:5672</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line">      - name: Install the libraries</span><span class="line">        run: composer install</span><span class="line on-step">      - name: Test with RabbitMQ</span><span class="line on-step">        run: vendor/bin/phpunit --testsuite integration</span></code></pre>
+<div>
+<h3><code>services</code> pertenece al job</h3>
+<p>Tiene la misma indentación que <code>runs-on</code> y <code>steps</code>. Tiene sentido: el service no es una tarea dentro de la lista, sino que corre junto a los steps durante todo el job.</p>
+<h3><code>rabbitmq</code>: un nombre</h3>
+<p>Tú eliges este nombre, igual que el de un job. Un job puede tener varios services, por ejemplo también una base de datos, y cada uno lleva su propio nombre aquí.</p>
+<h3><code>image</code>: qué arrancar</h3>
+<p>La parte que va después de los dos puntos es la versión. Si la omites, obtienes la que sea más reciente ese día. Ya conoces ese problema por el lock file: el mismo commit podría comportarse de forma distinta el mes que viene.</p>
+<h3><code>ports</code>: la puerta de entrada</h3>
+<p>Los programas se comunican por red mediante el nombre de una máquina y un <strong>port</strong>, un número que indica a qué programa de esa máquina te refieres. RabbitMQ escucha en el port 5672.</p>
+<p>Pero el container tiene su propia red, así que ese port solo existe dentro. <code>5672:5672</code> abre un paso hacia adentro. El primer número es el port en el runner y el segundo es el port dentro del container. Quien se conecte al port 5672 del runner pasa directamente a RabbitMQ.</p>
+<h3>La dirección es <code>localhost</code></h3>
+<p>Los steps se ejecutan directamente en el runner, y <code>localhost</code> significa «esta misma máquina». Así que el test se conecta a <code>localhost</code>, port 5672. Si quitas <code>ports</code>, no habrá nada escuchando ahí.</p>
+</div>
+</div>
+<figure>
+<svg viewBox="0 0 600 262" role="img" aria-label="Un runner. A la izquierda, los steps del job se ejecutan directamente en la máquina. A la derecha, RabbitMQ corre dentro de un container. El step de tests llega a él mediante el port 5672 en localhost." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<rect x="4" y="4" width="592" height="254" fill="none" stroke="var(--job)" stroke-width="2"/>
+<rect x="4" y="4" width="592" height="38" fill="var(--job)"/><text x="300" y="29" fill="var(--paper)">job test, en un runner</text>
+<g fill="var(--step)"><rect x="24" y="62" width="190" height="42"/><rect x="24" y="126" width="190" height="42"/><rect x="24" y="190" width="190" height="42"/></g>
+<g fill="var(--paper)"><text x="119" y="89">traer el código</text><text x="119" y="153">instalar librerías</text><text x="119" y="217">ejecutar los tests</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M119 106v16M112 115l7 7 7-7M119 170v16M112 179l7 7 7-7M218 211h148M359 204l7 7-7 7"/></g>
+<text x="290" y="194" fill="var(--ink)" font-family="IBM Plex Mono, monospace" font-weight="400" font-size="15">localhost:5672</text>
+<rect x="382" y="62" width="194" height="170" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/>
+<rect x="370" y="195" width="24" height="32" fill="var(--job)"/>
+<g fill="var(--ink)"><text x="479" y="96">container</text><text x="479" y="140" font-size="21">RabbitMQ</text><text x="484" y="217" font-weight="400" font-size="16">port 5672 dentro</text></g>
+</svg>
+<figcaption>Los steps y el container comparten máquina. El port mapeado es la única abertura entre ellos.</figcaption>
+</figure>
+<p class="muted">Puede que veas workflows que usan el nombre del service como dirección, por ejemplo <code>rabbitmq</code> en lugar de <code>localhost</code>. Eso es correcto cuando los propios steps se ejecutan dentro de un container, algo que un job puede pedir con la clave <code>container</code>. Entonces ambos están en la misma red de containers y no hace falta <code>ports</code>.</p>
+<p>Aquí tienes otro workflow con el mismo service. <code>check-queue.sh</code> es un script del repositorio que se conecta a <code>localhost</code>, port 5672. Esta es la lista completa de jobs:</p>
+<pre tabindex="0"><code><span class="line">jobs:</span><span class="line on-job">  start:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    services:</span><span class="line on-job">      rabbitmq:</span><span class="line on-job">        image: rabbitmq:4.4</span><span class="line on-job">        ports:</span><span class="line on-job">          - 5672:5672</span><span class="line">    steps:</span><span class="line on-step">      - run: echo "RabbitMQ is up"</span><span class="line"></span><span class="line on-job">  test:</span><span class="line on-job">    needs: start</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">      - run: bash check-queue.sh</span></code></pre>
+<form class="question">
+<fieldset>
+<legend>¿Qué encuentra el script en el job <code>test</code>?</legend>
+<label class="option" data-why="needs hace que test espere y pasa los outputs del job. Un programa en ejecución no es un output. ¿En qué máquina corre?"><input type="radio" name="q4"><span>A RabbitMQ, porque <code>needs: start</code> le da acceso a <code>test</code></span></label>
+<label class="option"><input type="radio" name="q4" data-correct><span>Nada que responda en el port 5672</span></label>
+<label class="option" data-why="La cola vacía no es el primer problema. Antes de que el script pueda mirar una cola, tiene que alcanzar algún RabbitMQ."><input type="radio" name="q4"><span>A RabbitMQ, pero con las colas vacías porque se reinició</span></label>
+<label class="option" data-why="El port está bien mapeado en start. Pero un mapeo pertenece a una máquina. ¿Está test en esa máquina?"><input type="radio" name="q4"><span>A RabbitMQ, porque el port está mapeado al runner</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>Un service pertenece a un solo job. Corrió en la máquina de <code>start</code> y se eliminó cuando terminó ese job. <code>test</code> tiene otra máquina, y <code>localhost</code> ahí significa esa otra máquina, donde nada escucha en el 5672. El service debe declararse en el job que lo usa. Si dos jobs necesitan RabbitMQ, cada uno declara el suyo y nunca se estorban.</p></details>
+</form>
+
+<h2>7. Arrancado no es listo</h2>
+<p>Queda una trampa. RabbitMQ necesita varios segundos después de arrancar antes de poder aceptar conexiones. Si los steps empiezan de inmediato, el test puede ser más rápido que RabbitMQ.</p>
+<figure>
+<svg viewBox="0 0 600 246" role="img" aria-label="RabbitMQ está arrancando durante un rato y luego queda listo. Sin health check, el test corre mientras RabbitMQ sigue arrancando y falla. Con health check, los steps esperan hasta que RabbitMQ está listo y el test pasa." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<g fill="var(--ink)" text-anchor="start"><text x="4" y="22">RabbitMQ</text><text x="4" y="98">Steps, sin health check</text><text x="4" y="174">Steps, con health check</text></g>
+<rect x="5" y="32" width="300" height="34" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/><rect x="305" y="32" width="290" height="34" fill="var(--job)"/>
+<text x="155" y="55" fill="var(--ink)" font-weight="400">arrancando</text><text x="450" y="55" fill="var(--paper)">acepta conexiones</text>
+<g fill="var(--step)"><rect x="5" y="108" width="140" height="34"/><rect x="309" y="184" width="140" height="34"/></g>
+<rect x="149" y="108" width="110" height="34" fill="var(--failed)"/><rect x="453" y="184" width="110" height="34" fill="var(--passed)"/>
+<rect x="5" y="184" width="300" height="34" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/>
+<g fill="var(--paper)"><text x="75" y="131">instalar</text><text x="204" y="131">test falla</text><text x="379" y="207">instalar</text><text x="508" y="207">test pasa</text></g>
+<text x="155" y="207" fill="var(--muted)" font-weight="400">esperando</text>
+<g stroke="var(--muted)" stroke-width="2" fill="none"><path d="M5 236h586M584 229l7 7-7 7"/></g>
+</svg>
+<figcaption>El tiempo avanza de izquierda a derecha.</figcaption>
+</figure>
+<p>Peor aún: el resultado dependería de pequeñas diferencias de velocidad. El mismo commit pasaría un día y fallaría al siguiente. Un test así se llama <strong>flaky</strong>. La gente se acostumbra a relanzarlo hasta que sale verde, y luego hace lo mismo cuando el fallo es real.</p>
+<p>Una solución tentadora es un step con <code>sleep 20</code>. Desperdicia tiempo cuando RabbitMQ va rápido y sigue fallando cuando va lento. Es mejor <em>preguntar</em> si RabbitMQ ya está listo.</p>
+<p>Docker puede hacerlo. Un <strong>health check</strong> es un comando que Docker ejecuta dentro del container una y otra vez. Cuando termina con exit code 0, el container cuenta como saludable. El programa del runner espera a que eso pase antes de empezar con tu primer step. Si el container nunca llega a estar saludable, el job falla ahí. Las líneas marcadas muestran dónde va:</p>
+<pre tabindex="0"><code><span class="line">    services:</span><span class="line">      rabbitmq:</span><span class="line">        image: rabbitmq:4.4</span><span class="line">        ports:</span><span class="line">          - 5672:5672</span><span class="line on-job">        options: &gt;-</span><span class="line on-job">          --health-cmd</span><span class="line on-job">          "rabbitmq-diagnostics -q check_port_connectivity"</span><span class="line on-job">          --health-interval 5s</span><span class="line on-job">          --health-timeout 10s</span><span class="line on-job">          --health-retries 10</span><span class="line">    steps:</span></code></pre>
+<ul>
+<li><code>options</code> pasa opciones extra a Docker, con el formato de la propia línea de comandos de Docker. Pertenece al service, así que va alineado con <code>image</code> y <code>ports</code>.</li>
+<li><code>&gt;-</code> es YAML. Ya conoces <code>|</code>, que mantiene varias líneas como varias líneas. <code>&gt;-</code> las une en <em>una sola</em> línea separada por espacios, de modo que el comando puede ir debajo de <code>--health-cmd</code>. Lo usamos solo porque una línea única quedaría muy larga.</li>
+<li><code>--health-cmd</code> va seguido del comando, entre comillas. <code>rabbitmq-diagnostics</code> es una herramienta incluida en la image de RabbitMQ, y esta comprobación intenta conectarse a los propios ports de RabbitMQ. <code>-q</code> hace que imprima menos texto.</li>
+<li>Los otros tres indican con qué frecuencia preguntar (cada 5 segundos), cuánto puede tardar una respuesta (10 segundos) y cuántos fallos seguidos son demasiados (10).</li>
+</ul>
+<p>Sin un health check, el programa del runner no tiene nada que esperar: continúa en cuanto el container ha <em>arrancado</em>. Algunas images traen su propia comprobación, pero la de RabbitMQ no.</p>
+<form class="question">
+<fieldset>
+<legend>Un job usa el service de la parte 6, con <code>image</code> y <code>ports</code> pero sin <code>options</code>. Sus únicos steps son el checkout, <code>composer install</code> y el test de integración. Durante semanas pasa. Luego alguien añade la cache de la parte 4, y ahora el test falla en aproximadamente la mitad de los runs con un error de conexión. ¿Cuál es la causa?</legend>
+<label class="option" data-why="La cache guarda archivos zip de librerías. Si alguno estuviera dañado, Composer se quejaría. Fíjate en cuándo ocurren las cosas, no en qué hay en los archivos."><input type="radio" name="q5"><span>La cache restaura una librería dañada</span></label>
+<label class="option" data-why="En ese caso el test nunca podría conectarse. Aquí sí lo hace en la mitad de los runs."><input type="radio" name="q5"><span>El port no está bien mapeado</span></label>
+<label class="option"><input type="radio" name="q5" data-correct><span>Los steps anteriores al test se han vuelto más rápidos</span></label>
+<label class="option" data-why="Cada run arranca su propio RabbitMQ en su propia máquina, así que los runs no pueden interferir entre sí."><input type="radio" name="q5"><span>Dos runs usan el mismo RabbitMQ a la vez</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El error estaba ahí desde el principio. El job nunca esperaba a RabbitMQ, pero las descargas lentas le daban tiempo suficiente por casualidad. Con la cache, el test empieza unos segundos antes y ahora es una carrera. La cache no rompió nada: solo dejó al descubierto que el job dependía de la suerte. La solución es el health check.</p></details>
+</form>
+
+<h2>8. El job completo, en orden</h2>
+<p>Escribiste los services encima de los steps y la cache en medio, pero parte del trabajo ocurre en otros momentos. Este es el orden en el log:</p>
+<table>
+<thead><tr><th scope="col">En el log</th><th scope="col">Qué ocurre</th><th scope="col">Si está en rojo</th></tr></thead>
+<tbody>
+<tr><td>Set up job</td><td>se prepara la máquina y se descargan las actions</td><td>una action o su versión no existe</td></tr>
+<tr><td>Initialize containers</td><td>arrancan los services y el job espera a que estén saludables</td><td>el nombre de la image está mal, o el service nunca llegó a estar listo</td></tr>
+<tr><td>Tus steps</td><td>se ejecutan de arriba abajo, y la cache se restaura en su step</td><td>lee el final del log de ese step, como en el Día 1</td></tr>
+<tr><td>Post steps</td><td>las actions terminan su trabajo y se guarda la cache</td><td>poco común: una cache que no puede guardarse es solo un aviso</td></tr>
+<tr><td>Stop containers</td><td>se eliminan los services</td><td>poco común</td></tr>
+</tbody>
+</table>
+<p>Esto ayuda cuando un run falla. Si <strong>Initialize containers</strong> está en rojo, tus tests ni siquiera llegaron a empezar, así que no busques el fallo en tu código. Cuando un service no llega a estar saludable, GitHub imprime ahí el log propio del container.</p>
+<p>Y si un test no logra conectarse aunque los containers estén bien, hazte tres preguntas: ¿está el service en <em>este</em> job? ¿Está mapeado su port? ¿Tiene un health check?</p>
+
+<h2>9. Laboratorio: un proyecto real</h2>
+<p>Vas a meter la tienda en tu repositorio <code>actions-practice</code> y a construir su CI en cinco runs. Como antes, di qué esperas antes de cada push y luego compara.</p>
+<h3>Preparación</h3>
+<p>En el Día 2 dejaste de ejecutar el workflow del Día 1 en cada push. Haz lo mismo ahora: abre <code>.github/workflows/day-02.yml</code> y borra la línea <code>push:</code>, para que solo corra el workflow de hoy cuando hagas push. Luego copia la tienda en tu repositorio:</p>
+<pre tabindex="0"><code><span class="line">cd ~/github-actions-course/practice</span><span class="line">cp -r ../lessons/day-03/app/. .</span></code></pre>
+<p>El <code>/.</code> del final significa «el contenido de esta carpeta». Ahora tienes <code>composer.json</code>, <code>composer.lock</code>, <code>phpunit.xml</code> y las carpetas <code>src</code> y <code>tests</code>. Echa un vistazo a <code>src/Order.php</code> y <code>tests/Unit/OrderTest.php</code>, el test de la parte 2. <code>phpunit.xml</code> indica qué carpeta pertenece a cada grupo de tests.</p>
+<p>Después, la carpeta <code>vendor/</code> nunca debe entrar en un commit. Abre <code>.gitignore</code> en tu editor, o créalo si no tienes uno, y añade esto en una línea propia:</p>
+<pre tabindex="0"><code><span class="line">vendor/</span></code></pre>
+<p class="muted">Usa el editor para esto, no <code>echo &gt;&gt;</code>. Si la última línea del archivo no tiene un salto de línea al final, <code>echo</code> pegaría el texto nuevo a esa línea y entonces ninguno de los dos nombres quedaría ignorado.</p>
+<p>No necesitas PHP en tu portátil. El runner ya lo tiene.</p>
+<h3>Run 1: solo los tests</h3>
+<p>Crea <code>.github/workflows/day-03.yml</code>:</p>
+<pre tabindex="0"><code><span class="line">name: Day 3</span><span class="line"></span><span class="line on-event">on:</span><span class="line on-event">  push:</span><span class="line on-event">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line on-job">  test:</span><span class="line on-job">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Run the unit tests</span><span class="line on-step">        run: vendor/bin/phpunit --testsuite unit</span></code></pre>
+<p>Antes de hacer commit, revisa qué se va a subir, ya que el repositorio es público:</p>
+<pre tabindex="0"><code><span class="line">git add -A</span><span class="line">git status</span><span class="line">git commit -m "Add the shop and its tests"</span></code></pre>
+<p>¿Pasará este run? Si no, ¿qué exit code esperas? Decídelo y haz push.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>Falla con <code>vendor/bin/phpunit: No such file or directory</code> y exit code 127: el shell no encontró el comando. El checkout trajo tu repositorio, y <code>vendor/</code> no forma parte de él. No se ejecutó ningún test, así que esto no dice nada sobre la tienda.</p></details></div>
+<h3>Run 2: instalar las librerías</h3>
+<p>Añade las dos líneas marcadas entre los steps que ya tienes:</p>
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Install the libraries</span><span class="line on-step">        run: composer install</span><span class="line">      - name: Run the unit tests</span><span class="line">        run: vendor/bin/phpunit --testsuite unit</span></code></pre>
+<p>Haz commit y push.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> 30 líneas que empiezan por <code>- Downloading</code> en el log de <strong>Install the libraries</strong>, y luego <code>OK (2 tests, 2 assertions)</code> de PHPUnit. Una aserción es una comprobación, como <code>assertSame</code>.</p></div>
+<h3>Run 3: conservar las descargas</h3>
+<p>Añade los dos steps marcados. Van antes de <strong>Install the libraries</strong>:</p>
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Find Composer's download folder</span><span class="line on-step">        id: composer</span><span class="line on-step">        run: |</span><span class="line on-step">          dir=$(composer config cache-files-dir)</span><span class="line on-step">          echo "dir=$dir" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line on-step">      - name: Keep the downloads</span><span class="line on-step">        uses: actions/cache@v6</span><span class="line on-step">        with:</span><span class="line on-step">          path: ${{ steps.composer.outputs.dir }}</span><span class="line on-step">          key: composer-${{ hashFiles('composer.lock') }}</span><span class="line on-step">          restore-keys: composer-</span><span class="line">      - name: Install the libraries</span><span class="line">        run: composer install</span></code></pre>
+<p>Haz commit y push. Espera a que termine el run. Luego vuelve a ejecutar el mismo commit: abre la pestaña <strong>Actions</strong>, elige <strong>Day 3</strong> a la izquierda y pulsa el botón <strong>Run workflow</strong>. ¿Qué cambiará en el segundo run? Fíjate en tres steps: <strong>Keep the downloads</strong>, <strong>Install the libraries</strong> y <strong>Post Keep the downloads</strong>.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">Primer run</th><th scope="col">Segundo run</th></tr></thead>
+<tbody>
+<tr><td>Keep the downloads</td><td><code>Cache not found</code></td><td><code>Cache restored from key: composer-…</code></td></tr>
+<tr><td>Install the libraries</td><td>30 líneas con <code>Downloading</code></td><td>ninguna, solo <code>Installing</code></td></tr>
+<tr><td>Post Keep the downloads</td><td><code>Cache saved with key: composer-…</code></td><td><code>Cache hit occurred</code> …, <code>not saving cache</code></td></tr>
+</tbody>
+</table>
+<p>En ambos runs, Composer instala 30 librerías. Solo desaparecen las descargas.</p>
+<p>Ahora compara los tiempos. La diferencia es de uno o dos segundos, y restaurar la cache también lleva tiempo. Para un proyecto tan pequeño la cache apenas compensa; sí lo hace cuando hay cientos de librerías. Mide antes de añadir una en el trabajo.</p></details></div>
+<h3>Run 4: el test que necesita RabbitMQ</h3>
+<p>Añade este step al final del archivo:</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Test with RabbitMQ</span><span class="line on-step">        run: vendor/bin/phpunit --testsuite integration</span></code></pre>
+<p>Todavía no has añadido ningún RabbitMQ. ¿Qué steps pasarán y qué dirá el error? Haz commit y push.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>Los tests unitarios pasan y el step nuevo falla. PHPUnit informa <code>Unable to connect to tcp://localhost:5672 (Connection refused)</code>. «Refused» significa que se llegó a la máquina, pero nada escucha en ese port. El exit code es 2, el número que usa PHPUnit cuando un test no pudo ejecutarse. Un resultado erróneo daría 1.</p></details></div>
+<h3>Run 5: el service</h3>
+<p>Ahora dale al job su RabbitMQ. Las líneas marcadas van entre <code>runs-on</code> y <code>steps</code>. Las líneas de alrededor ya están en tu archivo:</p>
+<pre tabindex="0"><code><span class="line">jobs:</span><span class="line">  test:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    services:</span><span class="line on-job">      rabbitmq:</span><span class="line on-job">        image: rabbitmq:4.4</span><span class="line on-job">        ports:</span><span class="line on-job">          - 5672:5672</span><span class="line on-job">        options: &gt;-</span><span class="line on-job">          --health-cmd</span><span class="line on-job">          "rabbitmq-diagnostics -q check_port_connectivity"</span><span class="line on-job">          --health-interval 5s</span><span class="line on-job">          --health-timeout 10s</span><span class="line on-job">          --health-retries 10</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span></code></pre>
+<p>Haz commit y push.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> pasar todos los steps. En <strong>Initialize containers</strong>, busca las líneas <code>rabbitmq service is starting, waiting … seconds before checking again</code> y después <code>rabbitmq service is healthy</code>. Esa es la espera de la parte 7. Al final aparece un step <strong>Stop containers</strong>.</p></div>
+<div class="note"><details><summary>Ver el archivo completo tras el run 5</summary>
+<pre tabindex="0"><code><span class="line">name: Day 3</span><span class="line"></span><span class="line">on:</span><span class="line">  push:</span><span class="line">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line">  test:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    services:</span><span class="line">      rabbitmq:</span><span class="line">        image: rabbitmq:4.4</span><span class="line">        ports:</span><span class="line">          - 5672:5672</span><span class="line">        options: &gt;-</span><span class="line">          --health-cmd</span><span class="line">          "rabbitmq-diagnostics -q check_port_connectivity"</span><span class="line">          --health-interval 5s</span><span class="line">          --health-timeout 10s</span><span class="line">          --health-retries 10</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line">      - name: Find Composer's download folder</span><span class="line">        id: composer</span><span class="line">        run: |</span><span class="line">          dir=$(composer config cache-files-dir)</span><span class="line">          echo "dir=$dir" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line">      - name: Keep the downloads</span><span class="line">        uses: actions/cache@v6</span><span class="line">        with:</span><span class="line">          path: ${{ steps.composer.outputs.dir }}</span><span class="line">          key: composer-${{ hashFiles('composer.lock') }}</span><span class="line">          restore-keys: composer-</span><span class="line">      - name: Install the libraries</span><span class="line">        run: composer install</span><span class="line">      - name: Run the unit tests</span><span class="line">        run: vendor/bin/phpunit --testsuite unit</span><span class="line">      - name: Test with RabbitMQ</span><span class="line">        run: vendor/bin/phpunit --testsuite integration</span></code></pre>
+</details></div>
+
+<h2>10. Predice y luego rómpelo</h2>
+<p>Un compañero mira tu workflow y tiene una idea: «¿Para qué instalar las librerías otra vez cada vez? Guardemos la carpeta <code>vendor/</code> ya terminada. Si está ahí, nos saltamos la instalación por completo». Pruébalo.</p>
+<p>Sustituye los tres steps <strong>Find Composer's download folder</strong>, <strong>Keep the downloads</strong> e <strong>Install the libraries</strong> por estos dos. Los steps de antes y después se quedan igual:</p>
+<pre tabindex="0"><code><span class="line">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Keep the libraries</span><span class="line on-step">        id: libraries</span><span class="line on-step">        uses: actions/cache@v6</span><span class="line on-step">        with:</span><span class="line on-step">          path: vendor</span><span class="line on-step">          key: libraries</span><span class="line on-step">      - name: Install the libraries</span><span class="line on-step">        if: steps.libraries.outputs.cache-hit != 'true'</span><span class="line on-step">        run: composer install</span><span class="line">      - name: Run the unit tests</span><span class="line">        run: vendor/bin/phpunit --testsuite unit</span></code></pre>
+<p>La action tiene un output, <code>cache-hit</code>. Vale el texto <code>true</code> cuando se encontró la key exacta. Así que la instalación solo se ejecuta cuando no hubo hit.</p>
+<p>Haz commit y push, y espera a que termine el run. Luego vuelve a lanzarlo con <strong>Run workflow</strong>. Ambos runs pasan, y en el segundo la instalación se salta. El compañero está encantado.</p>
+<h3>Llega una librería nueva</h3>
+<p>Al día siguiente, alguien añade un recibo a la tienda que escribe el total como <code>EUR 12.50</code>. Usa una librería nueva, <code>brick/money</code>. Su trabajo está completo y correcto: el código, su test y ambos archivos de Composer. Cópialo a tu repositorio, como si hubieras hecho pull:</p>
+<pre tabindex="0"><code><span class="line">cp -r ../lessons/day-03/update/. .</span><span class="line">git add -A</span><span class="line">git status</span><span class="line">git commit -m "Add a receipt"</span></code></pre>
+<p>Antes de hacer push, anota tus respuestas:</p>
+<ol>
+<li>¿Habrá un cache hit?</li>
+<li>¿Se ejecutará <code>composer install</code>?</li>
+<li>¿Qué steps pasan, cuáles fallan y qué dirá el error?</li>
+<li>Si borraras la cache y volvieras a ejecutar el mismo commit, ¿sería igual el resultado?</li>
+</ol>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<ol>
+<li>Sí. La key siempre es el texto <code>libraries</code>, diga lo que diga el lock file.</li>
+<li>No. Tras un hit, se salta.</li>
+<li><strong>Run the unit tests</strong> falla con <code>Class "Brick\Money\Money" not found</code> y exit code 2. Los otros dos tests unitarios pasan. <strong>Test with RabbitMQ</strong> se salta. El commit está bien, pero el job lo probó con las librerías de ayer.</li>
+<li>No, pasaría. Eso es justo lo que prohíbe la regla del día: aquí el resultado depende de la cache.</li>
+</ol>
+<p>Y esta era la versión amable. Si el commit hubiera <em>actualizado</em> una librería en lugar de añadir una nueva, el run habría seguido en verde probando con la versión antigua. Nadie se habría dado cuenta.</p></details></div>
+<h3>Arréglalo</h3>
+<p>¿Por qué esto no se arregla solo en el siguiente run? ¿Y cuál es el cambio mínimo que hace que el run pase sin borrar nada en GitHub? Piénsalo primero y luego abre la respuesta.</p>
+<div class="note"><details><summary>Respuesta</summary>
+<p>Una cache guardada nunca cambia. Mientras la key sea <code>libraries</code>, cada run en <code>main</code> recibe la misma carpeta vieja. El cambio mínimo es una key que dependa del lock file:</p>
+<pre tabindex="0"><code><span class="line on-step">          key: libraries-${{ hashFiles('composer.lock') }}</span></code></pre>
+<p>Haz push y el run pasa: la nueva key da miss, así que la instalación se ejecuta. Muchos proyectos reales lo hacen así. Pero el job solo es correcto mientras la key incluya <em>todo</em> lo que afecta a la carpeta. Si GitHub mueve <code>ubuntu-latest</code> a otra versión de PHP, por ejemplo, la key no cambia.</p>
+<p>La versión del run 5 no tiene esta debilidad. Ahí <code>composer install</code> corre siempre y compara las librerías con el lock file, así que incluso una mala key solo podría costar tiempo.</p></details></div>
+<h3>La prueba final</h3>
+<p>Vuelve a los tres steps del run 5 y haz push. Después quita la cache: en la pestaña <strong>Actions</strong>, bajo <strong>Management</strong> a la izquierda, abre <strong>Caches</strong> y borra todas las caches de la lista. Lanza el workflow una vez más con <strong>Run workflow</strong>.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> 33 líneas con <code>Downloading</code>, porque el recibo trajo tres librerías más, y un run que pasa. Así es como se comprueba si una cache se usa bien: bórrala, y solo el tiempo puede cambiar.</p></div>
+<p>Deja el workflow así. El Día 4 parte de un repositorio donde el último run en <code>main</code> pasa.</p>
+
+<h2>Lo que te llevas de hoy</h2>
+<ul>
+<li>Para GitHub, un test es un comando con un exit code.</li>
+<li>Un lock file hace que el mismo commit reciba las mismas librerías cualquier día.</li>
+<li>Una cache lleva archivos de un run a runs posteriores. Nunca cambia una vez guardada, así que su key debe cambiar con el contenido.</li>
+<li>Una cache puede faltar o ser antigua. Puede cambiar cuánto tarda un <span class="job">job</span>, pero nunca su resultado. Aquello sin lo que un job no puede funcionar es un artifact.</li>
+<li>Un service es un container junto a los <span class="step">steps</span> de un job. Llegas a él en <code>localhost</code> a través de un port mapeado, y le pones un health check porque arrancado no significa listo.</li>
+</ul>
+<p>Si un run hace algo que no sabes explicar, trae su log y tu archivo de workflow al chat.</p>
+<h3>De dónde salen estos datos</h3>
+<ul>
+<li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching">Referencia de cache de dependencias</a>: keys, hits y misses, branches y cuándo se borran las caches</li>
+<li><a href="https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manage-caches">Gestionar caches</a>: cómo verlas y borrarlas</li>
+<li><a href="https://github.com/actions/cache">La action de cache</a>: sus inputs y su output <code>cache-hit</code></li>
+<li><a href="https://docs.github.com/en/actions/tutorials/use-containerized-services/use-docker-service-containers">Docker service containers</a>: ports, <code>localhost</code> y ciclo de vida</li>
+<li><a href="https://docs.github.com/en/actions/tutorials/use-containerized-services/create-redis-service-containers">Un service con health check</a>: el ejemplo de GitHub, con Redis</li>
+<li><a href="https://www.rabbitmq.com/docs/monitoring">Monitorización de RabbitMQ</a>: sus health checks</li>
+</ul>
+<p><a href="day-02.html">Día 2</a> · <a href="../index.html">Volver al plan del curso</a></p>
+
+<script src="../../scripts/questions.js"></script>
+<script src="../../scripts/copy.js"></script>
+<script src="../../scripts/walkthrough.js"></script>
+<script src="../../scripts/index-card.js"></script>
+</body>
+</html>

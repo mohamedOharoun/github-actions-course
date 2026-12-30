@@ -3,23 +3,40 @@
 // bottom edge instead. It is built from the page's <h2> headings, so there is
 // no list to maintain.
 {
+  const isEs = document.documentElement.lang.toLowerCase().startsWith("es");
+  const text = isEs
+    ? {
+        tab: "Índice",
+        navAria: "Partes de esta página",
+        allDays: "Todos los días",
+        fold: "Ocultar el índice",
+        open: "Abrir el índice",
+      }
+    : {
+        tab: "Index",
+        navAria: "Parts of this page",
+        allDays: "All days",
+        fold: "Fold the index away",
+        open: "Open the index",
+      };
+
   const headings = [...document.querySelectorAll("h2")];
   const title = document.querySelector("h1").textContent.split(":")[0];
 
   const tab = document.createElement("button");
   tab.type = "button";
   tab.className = "index-tab";
-  tab.textContent = "Index";
+  tab.textContent = text.tab;
 
   const card = document.createElement("nav");
   card.className = "index-card";
-  card.setAttribute("aria-label", "Parts of this page");
+  card.setAttribute("aria-label", text.navAria);
   card.innerHTML = `
     <button type="button" class="index-button"></button>
     <div class="index-fold"><div>
       <div class="index-panel">
         <ol class="index-list"></ol>
-        <a class="index-plan" href="../index.html">All days</a>
+        <a class="index-plan" href="../index.html">${text.allDays}</a>
       </div>
     </div></div>`;
   const button = card.querySelector(".index-button");
@@ -68,7 +85,7 @@
     open = peeking || (wanted && !blocked);
     card.classList.toggle("open", open);
     card.classList.toggle("over", blocked);
-    button.title = open ? "Fold the index away" : "Open the index";
+    button.title = open ? text.fold : text.open;
     button.setAttribute("aria-expanded", open);
     panel.inert = !open;
   }

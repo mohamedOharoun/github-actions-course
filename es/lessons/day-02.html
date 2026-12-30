@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Día 2: Flujo de datos entre steps y jobs</title>
+<link rel="stylesheet" href="../../styles/course.css">
+<script src="../../scripts/theme.js"></script>
+</head>
+<body>
+<h1>Día 2: Flujo de datos entre steps y jobs</h1>
+<p class="lead">Al final de hoy construirás algo en una máquina, probarás exactamente eso mismo en otra y sabrás explicar cómo llegó cada valor hasta donde se usa.</p>
+<p>El Día 1 terminó con un archivo que no llegó: <code>note.txt</code> se escribió en un job y faltaba en el siguiente. Hoy aprenderás las formas correctas de pasar datos hacia adelante.</p>
+<p class="muted">Las partes 1 a 8 son la lección. La parte 9 es el laboratorio y la parte 10 es el ejercicio.</p>
+
+<h2>1. El problema: algo hecho aquí se necesita allá</h2>
+<p>Imagina un proyecto que publica un pequeño programa. Antes de cada lanzamiento deben ocurrir tres cosas: construir el programa, probarlo y publicarlo. Haces que cada una sea un <span class="job">job</span> para poder ver de un vistazo cuál falló.</p>
+<p>El job <code>build</code> decide que esta es la versión 1.0.7 y genera un archivo. El job <code>test</code> necesita ambas cosas: la versión y el archivo. Pero ya sabes desde el Día 1 que <code>test</code> se ejecuta en otra máquina, con un disco vacío y shells nuevos.</p>
+<p>Podrías dejar que <code>test</code> vuelva a construir el programa. Entonces probarías el <em>segundo</em> programa y publicarías el primero. Los dos pueden diferir, por ejemplo porque una herramienta que usa el build se actualizó entre uno y otro. La prueba solo tiene sentido si corre sobre exactamente aquello que vas a publicar. Así que eso tiene que viajar.</p>
+<p>Hay dos tipos de cosas para enviar:</p>
+<ul>
+<li><strong>Un valor:</strong> un fragmento corto de texto, como una versión. Viaja como un <em>output</em> (partes 4 y 5).</li>
+<li><strong>Un archivo:</strong> cualquier cosa más grande, como un programa. Viaja como un <em>artifact</em> (parte 6).</li>
+</ul>
+<p>Para recibir un valor necesitas una forma de escribir «pon ese valor aquí» dentro del archivo del workflow. Eso va primero.</p>
+
+<h2>2. Pedirle un valor a GitHub: expressions</h2>
+<p>Cuando escribes el workflow no puedes saber para qué commit se va a ejecutar. GitHub sí lo sabe en cuanto existe el run. Así que dejas un hueco en el archivo para que GitHub lo rellene:</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Show the commit</span><span class="line on-step">        run: echo "Testing commit ${{ github.sha }}"</span></code></pre>
+<p>Ese hueco se llama <strong>expression</strong>. Empieza con <code>${{</code> y termina con <code>}}</code>. Lo que hay entre ellos se evalúa y todo el bloque, llaves incluidas, se reemplaza por el resultado en forma de texto. Aquí el resultado es el identificador completo del commit, una cadena larga de letras y dígitos.</p>
+<p>Dentro de las llaves, <code>github</code> es un <strong>context</strong>: una colección con nombre de valores que GitHub Actions mantiene para ti. El punto elige un valor de esa colección, así que <code>github.sha</code> significa «el valor <code>sha</code> en la colección <code>github</code>». Hoy conocerás dos contexts más. Estos son algunos valores útiles dentro de <code>github</code>:</p>
+<table>
+<thead><tr><th scope="col">Expression</th><th scope="col">Resultado</th></tr></thead>
+<tbody>
+<tr><td><code>github.sha</code></td><td>el commit sobre el que se ejecuta el run</td></tr>
+<tr><td><code>github.ref_name</code></td><td>el nombre de la branch o del tag, como <code>main</code></td></tr>
+<tr><td><code>github.run_number</code></td><td>1 para el primer run de este workflow, 2 para el segundo, y así sucesivamente</td></tr>
+<tr><td><code>github.event_name</code></td><td>el event, como <code>push</code></td></tr>
+<tr><td><code>github.event</code></td><td>una colección con los detalles de ese event</td></tr>
+</tbody>
+</table>
+<p>Una colección puede contener otras colecciones, y entonces usas varios puntos. Tras un push, <code>github.event.<wbr>head_commit.<wbr>message</code> es el mensaje del commit más reciente que subiste.</p>
+<div class="note"><p><strong>Un nombre mal escrito no da error.</strong> Si un context no tiene ningún valor con el nombre que escribiste, el resultado es texto vacío. <code>${{ github.shaa }}</code> simplemente desaparece y el run sigue adelante. Recuérdalo cuando algo quede misteriosamente vacío. Solo un <em>context</em> mal escrito, como <code>${{ gihtub.sha }}</code>, hace que GitHub rechace el archivo.</p></div>
+
+<h2>3. Las expressions se reemplazan antes de que arranque el shell</h2>
+<p><code>${{ … }}</code> se parece a una variable de shell, pero <code>bash</code> nunca llega a verlo. En el Día 1 aprendiste que el programa del runner guarda los comandos de un <span class="step">step</span> como un script y lanza un <code>bash</code> para ejecutarlo. Las expressions se reemplazan justo antes de eso:</p>
+<ol>
+<li>El programa del runner toma el texto del step desde el workflow.</li>
+<li>Reemplaza cada expression por su resultado.</li>
+<li>Guarda el texto resultante como un script.</li>
+<li>Arranca <code>bash</code>, que lee el script y reemplaza variables como <code>$HOME</code> mientras lo ejecuta.</li>
+</ol>
+<figure>
+<svg viewBox="0 0 600 350" role="img" aria-label="El workflow contiene echo, la expression de main y la variable HOME. El programa del runner reemplaza la expression por main y guarda el script. Después bash reemplaza la variable HOME e imprime main in /home/runner." font-family="Source Serif 4, serif" font-size="18" font-weight="600">
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><rect x="4" y="4" width="592" height="70"/><rect x="4" y="140" width="592" height="70"/><rect x="4" y="276" width="592" height="70"/></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M40 78v56M33 127l7 7 7-7M40 214v56M33 263l7 7 7-7"/></g>
+<g fill="var(--muted)" font-weight="400" font-size="16"><text x="20" y="28">en el archivo del workflow</text><text x="20" y="164">en el script</text><text x="20" y="300">en el log</text></g>
+<g fill="var(--ink)" font-family="IBM Plex Mono, monospace" font-weight="400" font-size="17"><text x="20" y="57">echo "<tspan fill="var(--job)" font-weight="600">${{ github.ref_name }}</tspan> in $HOME"</text><text x="20" y="193">echo "<tspan fill="var(--job)" font-weight="600">main</tspan> in $HOME"</text><text x="20" y="329">main in <tspan font-weight="600">/home/runner</tspan></text></g>
+<g fill="var(--ink)"><text x="60" y="112">1. El programa del runner reemplaza expressions</text><text x="60" y="248">2. bash reemplaza variables</text></g>
+</svg>
+<figcaption>Dos reemplazos, hechos por dos programas, uno detrás del otro.</figcaption>
+</figure>
+<p>De este orden salen dos consecuencias.</p>
+<h3>El script no puede influir en sus propias expressions</h3>
+<p>Para cuando se ejecuta el primer comando, todas las expressions del step ya han desaparecido. Haga lo que haga el script, llega demasiado tarde para cambiarlas.</p>
+<h3>El resultado pasa a formar parte del código</h3>
+<p>El programa del runner inserta texto plano. No sabe nada de comillas ni de ninguna otra regla del shell. Fíjate en este step:</p>
+<pre tabindex="0"><code><span class="line on-step">      - run: echo "${{ github.event.head_commit.message }}"</span></code></pre>
+<p>Supón que el mensaje del commit es <code>Fix the "save" button</code>. Entonces el script contiene:</p>
+<pre tabindex="0"><code><span class="line">echo "Fix the "save" button"</span></code></pre>
+<p>Para <code>bash</code>, la comilla antes de <code>save</code> <em>cierra</em> el texto. El log muestra <code>Fix the save button</code>, sin comillas. Esta vez el daño es pequeño, pero el mensaje se interpretó como código de shell y cualquier cosa que el shell entienda se habría ejecutado. En el Día 4 verás cómo aprovechan eso los atacantes.</p>
+<p>La forma segura es hacer que el valor llegue como una variable:</p>
+<pre tabindex="0"><code><span class="line on-step">      - env:</span><span class="line on-step">          MESSAGE: ${{ github.event.head_commit.message }}</span><span class="line on-step">        run: echo "$MESSAGE"</span></code></pre>
+<p>La expression sigue reemplazándose primero, pero ahora dentro de <code>env</code>. El script en sí solo contiene <code>echo "$MESSAGE"</code>. Cuando <code>bash</code> reemplaza una variable dentro de comillas dobles, no vuelve a interpretar el resultado como código, así que el mensaje se imprime exactamente como se escribió.</p>
+<p>Por tanto, el hábito que conviene adquirir es: <strong>pon la expression en <code>env</code> y usa la variable en <code>run</code>.</strong> Un valor que solo puede ser un número simple o un identificador, como <code>github.run_number</code>, no hace daño directamente en <code>run</code>. Cuando tengas dudas, usa <code>env</code>.</p>
+<form class="question">
+<fieldset>
+<legend>Un commit tiene el mensaje <code>Read $HOME correctly</code>. Un step ejecuta <code>echo "${{ github.event.<wbr>head_commit.<wbr>message }}"</code>. ¿Qué imprime?</legend>
+<label class="option" data-why="Eso sería el resultado final si solo ocurriera un reemplazo. Escribe el script que recibe bash y léelo como lo hace bash."><input type="radio" name="q1"><span><code>Read $HOME correctly</code></span></label>
+<label class="option"><input type="radio" name="q1" data-correct><span><code>Read /home/runner correctly</code></span></label>
+<label class="option" data-why="bash solo imprimiría eso si recibiera las llaves. Piensa quién las elimina y en qué momento."><input type="radio" name="q1"><span>La propia expression, con sus llaves</span></label>
+<label class="option" data-why="HOME es una variable de entorno, y el programa del runner le entrega un entorno a cada shell."><input type="radio" name="q1"><span><code>Read  correctly</code>, porque el runner no tiene <code>HOME</code></span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El programa del runner inserta el mensaje, así que el script queda como <code>echo "Read $HOME correctly"</code>. Luego <code>bash</code> lo ejecuta, encuentra una variable normal dentro de comillas dobles y la reemplaza también. Quien escribió el mensaje del commit ha cambiado lo que hace tu script. Con el mensaje en <code>env</code>, la salida habría sido el mensaje tal cual se escribió.</p></details>
+</form>
+
+<h2>4. De un step a otro posterior: outputs</h2>
+<p>Ya conoces una forma de pasar un valor a steps posteriores: escribirlo en el archivo de <code>GITHUB_ENV</code>, y así pasa a ser una variable en todos ellos. Un <strong>output</strong> es una segunda forma. Es un valor con nombre que pertenece al step que lo generó.</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Choose a version</span><span class="line on-step">        id: pick</span><span class="line on-step">        run: echo "version=1.0.7" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line on-step">      - name: Use the version</span><span class="line on-step">        env:</span><span class="line on-step">          VERSION: ${{ steps.pick.outputs.version }}</span><span class="line on-step">        run: echo "Building version $VERSION"</span></code></pre>
+<p>Aquí la versión es un texto fijo para mantener corto el ejemplo. En el laboratorio la calculará el propio workflow. El primer step hace dos cosas nuevas:</p>
+<ul>
+<li><code>id: pick</code> le da al step un identificador que pueden usar las expressions. El <code>name</code> es solo un título para personas. El <code>id</code> no tiene espacios y debe ser único dentro del job.</li>
+<li>Añade una línea <code>name=value</code> al archivo cuya ruta está en <code>GITHUB_OUTPUT</code>. Funciona igual que <code>GITHUB_ENV</code>: cuando el step termina, el programa del runner lee ese archivo.</li>
+</ul>
+<p>El segundo step obtiene el valor mediante un nuevo context, <code>steps</code>. Lee <code>steps.pick.outputs.version</code> de izquierda a derecha: entre los steps de este job, toma el que tiene el id <code>pick</code>, y de sus outputs toma <code>version</code>.</p>
+<p>¿Por qué existen ambas formas? Una variable de <code>GITHUB_ENV</code> aparece en silencio en todos los steps posteriores, y allí nada indica de dónde salió. Un output hay que pedirlo explícitamente, y la expression nombra su origen. Además, un output puede salir del job, algo que una variable no puede hacer. Así que prefiere outputs y reserva <code>GITHUB_ENV</code> para ajustes que de verdad afecten a todos los steps siguientes.</p>
+<p class="muted">Los outputs son siempre texto. Una línea guarda un valor. Un valor de varias líneas necesita <a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#multiline-strings">una sintaxis especial</a>, y en esos casos suele ser mejor usar un archivo.</p>
+<form class="question">
+<fieldset>
+<legend>El step con id <code>pick</code> contiene dos líneas: <code>echo "version=1.4" &gt;&gt; "$GITHUB_OUTPUT"</code> y después <code>echo "[${{ steps.pick.outputs.version }}]"</code>. ¿Qué imprime la segunda línea?</legend>
+<label class="option" data-why="Para entonces la línea sí está en el archivo, pero el segundo echo no consulta el archivo. Piensa en qué momento quedó fijado su texto."><input type="radio" name="q2"><span><code>[1.4]</code>, porque el output se escribió una línea antes</span></label>
+<label class="option" data-why="Pedir un valor que no existe no produce un error en una expression. La parte 2 explica qué obtienes en su lugar."><input type="radio" name="q2"><span>Nada, porque el step falla con un error</span></label>
+<label class="option"><input type="radio" name="q2" data-correct><span><code>[]</code></span></label>
+<label class="option" data-why="El step sí se ejecuta una sola vez, pero el reemplazo no espera a una segunda ejecución. Ya ocurrió con lo que se conocía en ese momento."><input type="radio" name="q2"><span>Las llaves sin cambios, porque el valor todavía no se conoce</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>La expression se reemplazó antes de que arrancara el script. En ese instante el step no tenía ningún output, así que el resultado fue texto vacío y el script quedó como <code>echo "[]"</code>. Además hay una segunda razón: el programa del runner lee el archivo de outputs solo cuando el step ha terminado. Si necesitas el valor dentro del mismo step, guárdalo también en una variable de shell.</p></details>
+</form>
+
+<h2>5. De un job a otro: job outputs</h2>
+<p>El context <code>steps</code> solo cubre los steps de su propio job. Ningún otro job puede mirar ahí dentro. Por eso un job tiene que declarar qué valores entrega hacia afuera, y lo hace con una nueva clave, <code>outputs</code>:</p>
+<pre tabindex="0"><code><span class="line">  build:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    outputs:</span><span class="line on-job">      version: ${{ steps.pick.outputs.version }}</span></code></pre>
+<ul>
+<li><code>outputs</code> es una palabra clave fija, como <code>runs-on</code>. Significa «estos son los valores que este job entrega a otros jobs». Cada uno de ellos se llama <strong>job output</strong>.</li>
+<li><code>version</code>, a la izquierda, es el nombre que eliges para el job output.</li>
+<li>La expression de la derecha indica de dónde sale el valor. Aquí es el output del step <code>pick</code>, igual que en la parte 4.</li>
+</ul>
+<p>Así que la palabra «outputs» ahora tiene dos sentidos. Un <strong>step output</strong> se crea escribiendo en el archivo de <code>GITHUB_OUTPUT</code>, y solo el mismo job puede leerlo. Un <strong>job output</strong> se crea con la clave <code>outputs</code>, y otros jobs pueden leerlo. Si conoces funciones en programación, los steps son el cuerpo de la función y <code>outputs</code> es su <code>return</code>.</p>
+<p>El recorrido completo de un job a otro consta de cuatro piezas, y cada una tiene su sitio en el archivo.</p>
+<div class="walkthrough">
+<pre tabindex="0"><code><span class="line">jobs:</span><span class="line">  build:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    outputs:</span><span class="line on-job">      version: ${{ steps.pick.outputs.version }}</span><span class="line">    steps:</span><span class="line on-step">      - name: Choose a version</span><span class="line on-step">        id: pick</span><span class="line on-step">        run: echo "version=1.0.7" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line"></span><span class="line">  test:</span><span class="line on-job">    needs: build</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - name: Use the version</span><span class="line on-step">        env:</span><span class="line on-step">          VERSION: ${{ needs.build.outputs.version }}</span><span class="line on-step">        run: echo "Testing version $VERSION"</span></code></pre>
+<div>
+<h3>1. Un step genera el valor</h3>
+<p>El step <code>pick</code> escribe <code>version</code> en <code>GITHUB_OUTPUT</code>. Esto es otra vez la parte 4. Hasta aquí, solo el job <code>build</code> conoce el valor.</p>
+<h3>2. El job lo publica</h3>
+<p><code>outputs</code> pertenece al job, así que lleva la misma indentación que <code>runs-on</code> y <code>steps</code>. Convierte el step output en un job output. Aquí ambos se llaman <code>version</code>, pero los nombres no tienen por qué coincidir. Con <code>app_version:</code> a la izquierda, <code>test</code> leería <code>needs.build.<wbr>outputs.<wbr>app_version</code>.</p>
+<p>Aparece por encima de <code>steps</code>, pero no se evalúa en ese momento. El programa del runner lo evalúa <strong>cuando termina el último step</strong> y envía el resultado a GitHub. Por eso puede usar el output de un step que está escrito más abajo.</p>
+<h3>3. El otro job indica que lo necesita</h3>
+<p>En el Día 1, <code>needs</code> solo hacía que un job esperara. Tiene un segundo efecto: le da a <code>test</code> acceso a los outputs de <code>build</code>. Los dos efectos van de la mano, porque un valor solo puede leerse una vez que existe.</p>
+<h3>4. Un step lo lee</h3>
+<p>El context <code>needs</code> contiene los jobs listados bajo la clave <code>needs</code>. Así que <code>needs.build.outputs.version</code> significa: entre los jobs que necesito, toma <code>build</code>, y de sus outputs toma <code>version</code>.</p>
+<h3>Por qué funciona entre máquinas distintas</h3>
+<p>Las dos máquinas siguen sin conocerse entre sí. El valor fue de la primera máquina a GitHub, y GitHub se lo entregó a la segunda máquina. Si olvidas cualquiera de las cuatro piezas, la cadena se rompe y obtienes texto vacío, no un error.</p>
+</div>
+</div>
+<figure>
+<svg viewBox="0 0 600 236" role="img" aria-label="El job build envía el valor version a GitHub cuando termina. GitHub se lo entrega al job test cuando ese job empieza." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<rect x="4" y="4" width="592" height="70" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"/>
+<text x="300" y="32" fill="var(--ink)">GitHub</text><text x="300" y="59" fill="var(--ink)" font-family="IBM Plex Mono, monospace" font-weight="400" font-size="17">version = 1.0.7</text>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M130 146V80M123 87l7-7 7 7M470 78v66M463 137l7 7 7-7"/></g>
+<g fill="var(--ink)" font-weight="400"><text x="144" y="118" text-anchor="start">cuando termina</text><text x="456" y="118" text-anchor="end">cuando empieza</text></g>
+<g fill="none" stroke="var(--job)" stroke-width="2"><rect x="4" y="150" width="252" height="82"/><rect x="344" y="150" width="252" height="82"/></g>
+<g fill="var(--job)"><rect x="4" y="150" width="252" height="38"/><rect x="344" y="150" width="252" height="38"/></g>
+<g fill="var(--paper)"><text x="130" y="175">build, en máquina A</text><text x="470" y="175">test, en máquina B</text></g>
+<g fill="var(--ink)" font-weight="400"><text x="130" y="216">publica el valor</text><text x="470" y="216">lee el valor</text></g>
+</svg>
+<figcaption>Un job output da un rodeo por GitHub, el único lugar al que llegan ambas máquinas.</figcaption>
+</figure>
+<form class="question">
+<fieldset>
+<legend>El job <code>build</code> es exactamente el de arriba. En <code>test</code>, que tiene <code>needs: build</code>, alguien escribe <code>VERSION: ${{ steps.pick.outputs.version }}</code>. El log muestra <code>Testing version</code> sin nada detrás. ¿Cuál es la causa?</legend>
+<label class="option" data-why="needs está presente y hace que test espere hasta que build haya tenido éxito. Para entonces el valor ya existe en algún sitio."><input type="radio" name="q3"><span><code>build</code> no había terminado cuando <code>test</code> leyó el valor</span></label>
+<label class="option" data-why="El archivo sí desapareció junto con su máquina, pero antes de eso el valor se envió a GitHub porque build lo publica. Comprueba si esta expression está consultando la copia de GitHub."><input type="radio" name="q3"><span>El archivo detrás de <code>GITHUB_OUTPUT</code> se borró junto con la máquina</span></label>
+<label class="option" data-why="GITHUB_ENV llega a steps posteriores del mismo job, pero nunca a otro job."><input type="radio" name="q3"><span>Los valores para otros jobs deben escribirse en <code>GITHUB_ENV</code></span></label>
+<label class="option"><input type="radio" name="q3" data-correct><span>En el job <code>test</code> no hay ningún step con id <code>pick</code></span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p><code>steps</code> contiene solo los steps del job en el que está escrita la expression. <code>test</code> no tiene ningún step <code>pick</code>, así que el resultado es vacío y no se produce ningún error. El valor está esperando bajo otro nombre: <code>needs.build.outputs.version</code>.</p></details>
+</form>
+
+<h2>6. Enviar archivos: artifacts</h2>
+<p>Con archivos la idea es la misma: un rodeo por GitHub. Un <strong>artifact</strong> es un paquete con nombre de archivos que GitHub guarda junto al run. Un job lo sube y otro lo descarga. Dos actions de GitHub hacen el trabajo:</p>
+<pre tabindex="0"><code><span class="line">  build:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - run: echo "I am the program" &gt; app.txt</span><span class="line on-step">      - uses: actions/upload-artifact@v7</span><span class="line on-step">        with:</span><span class="line on-step">          name: program</span><span class="line on-step">          path: app.txt</span><span class="line"></span><span class="line">  test:</span><span class="line on-job">    needs: build</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - uses: actions/download-artifact@v8</span><span class="line on-step">        with:</span><span class="line on-step">          name: program</span><span class="line">      - run: cat app.txt</span></code></pre>
+<p>Ya conoces <code>uses</code> por <code>actions/checkout</code>. Lo nuevo aquí es <code>with</code>: le pasa a una action sus <strong>inputs</strong>, que son parámetros definidos por el autor de la action. Para <a href="https://github.com/actions/upload-artifact"><code>upload-artifact</code></a>, <code>path</code> indica qué archivo o carpeta enviar y <code>name</code> cómo se llamará el paquete. <a href="https://github.com/actions/download-artifact"><code>download-artifact</code></a> pide ese nombre y descomprime los archivos en el workspace.</p>
+<p>Las versiones, <code>v7</code> y <code>v8</code>, son ambas actuales. Las dos actions son proyectos separados y cada una lleva su propia numeración.</p>
+<p>Aquí también hace falta <code>needs</code>. Sin él, ambos jobs arrancarían a la vez y <code>test</code> pediría un paquete que probablemente todavía no existe. A diferencia de un valor que falta, un artifact que falta sí detiene el job con un error.</p>
+<h3>Qué conviene saber sobre los artifacts</h3>
+<ul>
+<li><strong>Solo viaja lo que nombras en <code>path</code>.</strong> Ni el resto del disco ni tu repositorio.</li>
+<li><strong>Un <code>path</code> incorrecto es solo un aviso.</strong> Por defecto, no subir nada cuenta como éxito. Añade el input <code>if-no-files-found: error</code> para que el job falle justo donde está el fallo.</li>
+<li><strong>Se pierde el permiso de ejecución.</strong> Los archivos se empaquetan en un zip y, después de descargarlos, se pueden leer pero no ejecutar directamente.</li>
+<li><strong>Los archivos ocultos quedan fuera</strong> salvo que los pidas explícitamente. Son los archivos y carpetas cuyo nombre empieza por un punto.</li>
+<li><strong>Quedan disponibles.</strong> Puedes descargar un artifact desde la página del run, durante 90 días por defecto. En un repositorio público, cualquiera puede hacerlo también. Nunca metas una contraseña en uno.</li>
+</ul>
+<p>Ahora un caso para pensar. Tu repositorio contiene un script, <code>check.sh</code>. El job <code>build</code> hace checkout del repositorio, crea <code>app.txt</code> y sube solo ese archivo con el nombre <code>program</code>. Este es el job <code>test</code> completo:</p>
+<pre tabindex="0"><code><span class="line on-job">  test:</span><span class="line on-job">    needs: build</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - uses: actions/download-artifact@v8</span><span class="line on-step">        with:</span><span class="line on-step">          name: program</span><span class="line on-step">      - run: bash check.sh app.txt</span></code></pre>
+<form class="question">
+<fieldset>
+<legend>¿Qué ocurre en el último step de <code>test</code>?</legend>
+<label class="option" data-why="La subida solo incluyó lo que indica path, y path nombra un único archivo. Piensa qué otros archivos llegaron alguna vez a la máquina B."><input type="radio" name="q4"><span>Funciona, porque el artifact contiene el workspace de <code>build</code></span></label>
+<label class="option"><input type="radio" name="q4" data-correct><span>Falla, porque <code>check.sh</code> no está ahí</span></label>
+<label class="option" data-why="needs da acceso a los job outputs, que son textos cortos. Nunca mueve un archivo."><input type="radio" name="q4"><span>Funciona, porque <code>needs: build</code> le da a <code>test</code> acceso a los archivos de <code>build</code></span></label>
+<label class="option" data-why="Al descargar por nombre, los archivos se colocan directamente en el workspace. Así que app.txt está justo donde lo busca el comando."><input type="radio" name="q4"><span>Falla, porque <code>app.txt</code> no está ahí</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>La máquina B arrancó con un workspace vacío y solo se le añadió un archivo: <code>app.txt</code>. El repositorio se descargó en <code>build</code>, que es otra máquina. <code>test</code> necesita su propio step de <code>actions/checkout</code> para obtener <code>check.sh</code>. Esto es habitual en workflows reales: los scripts de prueba vienen del repositorio y lo que se va a probar viene del artifact.</p></details>
+</form>
+
+<h2>7. Usar un valor para decidir: <code>if</code></h2>
+<p>Hasta ahora los valores acababan dentro de comandos. Un valor también puede decidir <em>si</em> algo se ejecuta o no. Nuestro proyecto debería publicar solo desde <code>main</code>, y no desde cualquier branch:</p>
+<pre tabindex="0"><code><span class="line on-job">  release:</span><span class="line on-job">    needs: test</span><span class="line on-job">    if: github.ref_name == 'main'</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - run: echo "Publishing"</span></code></pre>
+<p><code>if</code> contiene una condición, y el job se ejecuta solo cuando es verdadera. Puedes poner <code>if</code> en un job o en un step concreto. Las reglas son breves:</p>
+<ul>
+<li><code>if</code> siempre contiene una expression, así que aquí puedes omitir <code>${{</code> y <code>}}</code>.</li>
+<li><code>==</code> significa «es igual a», y <code>!=</code> significa «no es igual a».</li>
+<li><code>&amp;&amp;</code> significa «y», y <code>||</code> significa «o».</li>
+<li>El texto dentro de una expression va entre comillas simples. Las comillas dobles son un error.</li>
+</ul>
+<p>Cuando la condición es falsa, el job o step queda <strong>omitido</strong> (<em>skipped</em>), lo cual no es un fallo. El run puede seguir pasando. Eso sí, un job que tiene en <code>needs</code> a un job omitido normalmente también se omite.</p>
+<p>Un <code>if</code> es una condición adicional. La regla del Día 1 sigue vigente: tras un step fallido, los steps siguientes se omiten incluso si su propia condición es verdadera.</p>
+<h3>La trampa: <code>'false'</code> no es falso</h3>
+<p>Si escribes solo un valor como condición, sin comparación, GitHub tiene que decidir si cuenta como verdadero. Para texto, la regla es: <strong>el texto vacío cuenta como falso y cualquier otro texto cuenta como verdadero.</strong> Y los outputs son siempre texto.</p>
+<form class="question">
+<fieldset>
+<legend>Un step con id <code>check</code> ejecuta <code>echo "ready=false" &gt;&gt; "$GITHUB_OUTPUT"</code>. Un step posterior tiene <code>if: steps.check.outputs.ready</code>. ¿Se ejecuta ese step posterior?</legend>
+<label class="option" data-why="Eso es lo que quería el autor, pero el output es un texto de cinco letras. Aplica la regla para texto."><input type="radio" name="q5"><span>No, porque el valor es falso</span></label>
+<label class="option" data-why="Sin las llaves, if sigue conteniendo una expression, así que el valor sí se consulta."><input type="radio" name="q5"><span>No, porque faltan <code>${{ }}</code> y la condición no es válida</span></label>
+<label class="option" data-why="Un output se puede leer en cuanto su step ha terminado, y este es un step posterior."><input type="radio" name="q5"><span>No, porque en ese momento el output todavía está vacío</span></label>
+<label class="option"><input type="radio" name="q5" data-correct><span>Sí</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El valor es el texto <code>false</code>. No está vacío, así que cuenta como verdadero y el step se ejecuta. Compara siempre los outputs con el texto que esperas: <code>if: steps.check.outputs.ready == 'true'</code>. Esa condición además es falsa cuando falta el valor, que suele ser lo que quieres.</p></details>
+</form>
+
+<h2>8. Quién rellena qué y cuándo</h2>
+<p>Ya has visto valores que se rellenan en varios momentos. Esta tabla los pone en orden para un solo job:</p>
+<table>
+<thead><tr><th scope="col">Cuándo</th><th scope="col">Quién</th><th scope="col">Qué se calcula</th></tr></thead>
+<tbody>
+<tr><td>Antes de que el job reciba una máquina</td><td>GitHub</td><td>el <code>if</code> del job</td></tr>
+<tr><td>Justo antes de cada step</td><td>el programa del runner</td><td>las expressions en <code>if</code>, <code>env</code>, <code>with</code> y <code>run</code> de ese step</td></tr>
+<tr><td>Mientras corre el step</td><td><code>bash</code></td><td>variables de shell, como <code>$VERSION</code></td></tr>
+<tr><td>Justo después de cada step</td><td>el programa del runner</td><td>los archivos detrás de <code>GITHUB_<wbr>ENV</code> y <code>GITHUB_<wbr>OUTPUT</code></td></tr>
+<tr><td>Después del último step</td><td>el programa del runner</td><td>los <code>outputs</code> del job</td></tr>
+</tbody>
+</table>
+<p>Cuando un valor llegue vacío, busca la fila donde se <em>usa</em> y la fila donde se <em>crea</em>. Si se usa primero, has encontrado la causa.</p>
+<p>Y así eliges entre las formas de pasar algo hacia adelante:</p>
+<table>
+<thead><tr><th scope="col">Tienes</th><th scope="col">Lo necesita un step posterior</th><th scope="col">Lo necesita otro job</th></tr></thead>
+<tbody>
+<tr><td>Un valor</td><td>step output</td><td>step output, luego job output y luego <code>needs</code></td></tr>
+<tr><td>Un archivo</td><td>no hay nada que hacer, está en el disco</td><td>artifact y <code>needs</code></td></tr>
+</tbody>
+</table>
+
+<h2>9. Laboratorio: construye aquí, prueba allá</h2>
+<p>Vas a crear el workflow de la parte 1 en tu repositorio <code>actions-practice</code>: un job que construye un pequeño programa, un job que prueba exactamente ese programa y un job que lo publicaría. Igual que en el Día 1, di qué esperas antes de cada push y luego compara. Haz push de la misma forma que en el Día 1.</p>
+<h3>Preparación</h3>
+<p>Tu workflow del Día 1 volvería a ejecutarse en cada push de hoy. Para mantener ordenada la pestaña Actions, abre <code>.github/workflows/day-01.yml</code> y borra la línea <code>push:</code>. La línea <code>workflow_dispatch:</code> se queda, para que puedas lanzarlo a mano cuando quieras.</p>
+<h3>Run 1: dos formas de imprimir un mensaje</h3>
+<p>Crea el archivo <code>.github/workflows/day-02.yml</code>:</p>
+<pre tabindex="0"><code><span class="line">name: Day 2</span><span class="line"></span><span class="line on-event">on:</span><span class="line on-event">  push:</span><span class="line on-event">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line on-job">  build:</span><span class="line on-job">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - name: Expression in the script</span><span class="line on-step">        run: echo "${{ github.event.head_commit.message }}"</span><span class="line on-step">      - name: Expression in env</span><span class="line on-step">        env:</span><span class="line on-step">          MESSAGE: ${{ github.event.head_commit.message }}</span><span class="line on-step">        run: echo "$MESSAGE"</span></code></pre>
+<p>Haz commit con este mensaje. Las comillas simples evitan que tu propio shell lo modifique:</p>
+<pre tabindex="0"><code><span class="line">git add -A</span><span class="line">git commit -m 'Show $HOME and "quotes"'</span></code></pre>
+<p>Anota qué imprimirá cada step. Luego haz push.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>El primer step imprime <code>Show /home/runner and quotes</code>. El segundo imprime <code>Show $HOME and "quotes"</code>, exactamente tal como lo escribiste.</p>
+<p>Ahora despliega la primera línea de cada step en el log. GitHub te muestra el script <em>después</em> de reemplazar las expressions. En el primer step, tu mensaje aparece metido en medio del código. En el segundo, el script solo contiene <code>$MESSAGE</code> y el mensaje aparece listado bajo <code>env</code>.</p></details></div>
+<p>Desplegar la primera línea de un step en el log es la mejor herramienta para el tema de hoy, porque enseña el script que recibió <code>bash</code> de verdad. Cuando un valor salga mal, mira ahí primero.</p>
+<h3>Run 2: un step output</h3>
+<p>Ahora el programa. Crea un archivo <code>hello.sh</code> en la raíz del repositorio, junto a <code>README.md</code>:</p>
+<pre tabindex="0"><code><span class="line">#!/usr/bin/env bash</span><span class="line">echo "Hello from version @VERSION@"</span></code></pre>
+<p><code>@VERSION@</code> no tiene ningún significado especial. Es un marcador que el build reemplazará. En <code>day-02.yml</code>, borra los dos steps del run 1 y pon estos en su lugar bajo <code>steps:</code>:</p>
+<pre tabindex="0"><code><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Choose a version</span><span class="line on-step">        id: pick</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "version=1.0.${{ github.run_number }}" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line on-step">          echo "Same step: [${{ steps.pick.outputs.version }}]"</span><span class="line on-step">      - name: Build the program</span><span class="line on-step">        env:</span><span class="line on-step">          VERSION: ${{ steps.pick.outputs.version }}</span><span class="line on-step">        run: |</span><span class="line on-step">          mkdir dist</span><span class="line on-step">          sed "s/@VERSION@/$VERSION/" hello.sh &gt; dist/hello.sh</span><span class="line on-step">          bash dist/hello.sh</span></code></pre>
+<p>La versión es <code>1.0.</code> seguida del número de run, así que cada run construye una versión nueva. El comando <code>sed</code> copia <code>hello.sh</code> a <code>dist/hello.sh</code> y reemplaza el marcador por la versión por el camino. Haz commit y push.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> primero <code>Same step: []</code> y después <code>Hello from version 1.0.2</code>. El último número es el número de run, así que el tuyo será más alto si hiciste más pushes.</p></div>
+<h3>Run 3: un job output</h3>
+<p>Borra la línea de <code>Same step</code>, que ya cumplió su función. Luego publica la versión desde el job <code>build</code>. Añade las dos líneas marcadas. Las demás ya están en tu archivo y te muestran el sitio:</p>
+<pre tabindex="0"><code><span class="line">jobs:</span><span class="line">  build:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    outputs:</span><span class="line on-job">      version: ${{ steps.pick.outputs.version }}</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span></code></pre>
+<p><code>outputs</code> pertenece al job, no al step <code>pick</code>. Por eso lleva la misma indentación que <code>runs-on</code> y <code>steps</code>. Dentro de un step, GitHub rechazaría el archivo entero porque un step no tiene ninguna clave con ese nombre.</p>
+<p>Añade un segundo job al final del archivo. <code>test</code> lleva la misma indentación que <code>build</code>:</p>
+<pre tabindex="0"><code><span class="line on-job">  test:</span><span class="line on-job">    needs: build</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - name: Look around</span><span class="line on-step">        env:</span><span class="line on-step">          VERSION: ${{ needs.build.outputs.version }}</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "I should test version $VERSION"</span><span class="line on-step">          ls -A</span></code></pre>
+<p>Haz commit y push.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> la versión en el job <code>test</code>, y nada en la salida de <code>ls -A</code>. El valor ha llegado, pero el programa no.</p></div>
+<h3>Run 4: un artifact</h3>
+<p>Añade este step al final del job <code>build</code>, antes de que empiece el job <code>test</code>:</p>
+<pre tabindex="0"><code><span class="line on-step">      - uses: actions/upload-artifact@v7</span><span class="line on-step">        with:</span><span class="line on-step">          name: program</span><span class="line on-step">          path: dist/hello.sh</span><span class="line on-step">          if-no-files-found: error</span></code></pre>
+<p>En el job <code>test</code>, reemplaza el step <strong>Look around</strong> por estos dos:</p>
+<pre tabindex="0"><code><span class="line on-step">      - uses: actions/download-artifact@v8</span><span class="line on-step">        with:</span><span class="line on-step">          name: program</span><span class="line on-step">      - name: Test the program</span><span class="line on-step">        env:</span><span class="line on-step">          VERSION: ${{ needs.build.outputs.version }}</span><span class="line on-step">        run: |</span><span class="line on-step">          ls -l</span><span class="line on-step">          bash hello.sh &gt; result.txt</span><span class="line on-step">          cat result.txt</span><span class="line on-step">          grep -F "version $VERSION" result.txt</span></code></pre>
+<p>La última línea es la prueba. <code>grep</code> busca el texto esperado y termina con exit code 1 si no está ahí, lo que hace fallar el step. <code>-F</code> le indica que trate los puntos de la versión como puntos normales. Haz commit y push.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> <code>hello.sh</code> en el listado, directamente en el workspace y no dentro de <code>dist</code>. La línea <code>Hello from version …</code> aparece dos veces: una por <code>cat</code> y otra por <code>grep</code>.</p></div>
+<p>Abre la página del propio run y baja hasta <strong>Artifacts</strong>. Ahí está tu paquete <code>program</code>. Descárgalo y mira dentro: ese es el archivo que se probó.</p>
+<h3>Run 5: solo en main</h3>
+<p>Añade el tercer job al final del archivo:</p>
+<pre tabindex="0"><code><span class="line on-job">  release:</span><span class="line on-job">    needs: test</span><span class="line on-job">    if: github.ref_name == 'main'</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - run: echo "A real project would publish the program here"</span></code></pre>
+<p>Haz commit y push. Los tres jobs deberían pasar. Luego sube exactamente el mismo commit como otra branch:</p>
+<pre tabindex="0"><code><span class="line">git switch -c experiment</span><span class="line">git push github experiment</span><span class="line">git switch main</span></code></pre>
+<p class="muted">Aquí <code>github</code> es el nombre del remote en tu repositorio. Si el push dice que ese remote no existe, ejecuta <code>git remote</code> para ver cómo se llama.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>En el run de <code>experiment</code>, <code>build</code> y <code>test</code> pasan, <code>release</code> se omite y el run en conjunto pasa. El commit y el archivo del workflow son los mismos en ambos runs. Solo cambia el valor de <code>github.ref_name</code>.</p></details></div>
+<div class="note"><details><summary>Ver el archivo completo tras el run 5</summary>
+<pre tabindex="0"><code><span class="line">name: Day 2</span><span class="line"></span><span class="line">on:</span><span class="line">  push:</span><span class="line">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line">  build:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    outputs:</span><span class="line">      version: ${{ steps.pick.outputs.version }}</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line">      - name: Choose a version</span><span class="line">        id: pick</span><span class="line">        run: |</span><span class="line">          echo "version=1.0.${{ github.run_number }}" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line">      - name: Build the program</span><span class="line">        env:</span><span class="line">          VERSION: ${{ steps.pick.outputs.version }}</span><span class="line">        run: |</span><span class="line">          mkdir dist</span><span class="line">          sed "s/@VERSION@/$VERSION/" hello.sh &gt; dist/hello.sh</span><span class="line">          bash dist/hello.sh</span><span class="line">      - uses: actions/upload-artifact@v7</span><span class="line">        with:</span><span class="line">          name: program</span><span class="line">          path: dist/hello.sh</span><span class="line">          if-no-files-found: error</span><span class="line"></span><span class="line">  test:</span><span class="line">    needs: build</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - uses: actions/download-artifact@v8</span><span class="line">        with:</span><span class="line">          name: program</span><span class="line">      - name: Test the program</span><span class="line">        env:</span><span class="line">          VERSION: ${{ needs.build.outputs.version }}</span><span class="line">        run: |</span><span class="line">          ls -l</span><span class="line">          bash hello.sh &gt; result.txt</span><span class="line">          cat result.txt</span><span class="line">          grep -F "version $VERSION" result.txt</span><span class="line"></span><span class="line">  release:</span><span class="line">    needs: test</span><span class="line">    if: github.ref_name == 'main'</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - run: echo "A real project would publish the program here"</span></code></pre>
+</details></div>
+
+<h2>10. Predice y luego rómpelo</h2>
+<p>A alguien le parece feo escribir <code>bash hello.sh</code> y quiere ejecutar el programa directamente. Haz estos dos cambios en <code>main</code>.</p>
+<p>En el step <strong>Build the program</strong>, haz el archivo ejecutable y ejecútalo directamente. La última línea del script pasa a ser dos:</p>
+<pre tabindex="0"><code><span class="line on-step">          chmod +x dist/hello.sh</span><span class="line on-step">          ./dist/hello.sh</span></code></pre>
+<p>En el step <strong>Test the program</strong>, reemplaza <code>bash hello.sh &gt; result.txt</code> por:</p>
+<pre tabindex="0"><code><span class="line on-step">          ./hello.sh &gt; result.txt</span></code></pre>
+<p>Antes de hacer push, anota tus respuestas:</p>
+<ol>
+<li>¿El programa se ejecuta en <code>build</code>? ¿Se ejecuta en <code>test</code>?</li>
+<li>Si algo falla, ¿cuál será el exit code?</li>
+<li>¿Cuáles serán los resultados de los tres jobs?</li>
+</ol>
+<p>Haz push y luego encuentra la causa en el log con el método del Día 1.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<ol>
+<li>Se ejecuta en <code>build</code>, donde se usó <code>chmod</code>. No se ejecuta en <code>test</code>, porque el artifact llevó el contenido del archivo pero no su permiso de ejecución. El listado de <code>ls -l</code> muestra <code>-rw-r--r--</code>, sin ninguna <code>x</code>.</li>
+<li>El mensaje es <code>./hello.sh: Permission denied</code>, con exit code 126. En el Día 1 viste qué significa ese número: el archivo se encontró pero no se pudo ejecutar.</li>
+<li><code>build</code> pasa, <code>test</code> falla y <code>release</code> se omite, aunque su propia condición sea verdadera.</li>
+</ol>
+<p>Para arreglarlo, añade <code>chmod +x hello.sh</code> al script de pruebas, en la línea anterior a <code>./hello.sh &gt; result.txt</code>.</p></details></div>
+<p>Arréglalo y comprueba que el run pasa. Luego haz una predicción más. En el step <strong>Test the program</strong>, escribe mal el nombre del output, como podría pasarle a cualquiera:</p>
+<pre tabindex="0"><code><span class="line on-step">          VERSION: ${{ needs.build.outputs.versoin }}</span></code></pre>
+<p>¿Qué buscará <code>grep</code>, y el job pasará o fallará? Pruébalo.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>El job <strong>pasa</strong>. El nombre mal escrito produce texto vacío, así que <code>grep</code> busca <code>version</code> seguido de un espacio y nada más. Todas las versiones del programa contienen eso. El test sale en verde y ya no prueba nada, lo cual es peor que un fallo.</p>
+<p>Un script puede protegerse a sí mismo. Corrige el nombre y añade esto como primera línea del script de pruebas:</p>
+<pre tabindex="0"><code><span class="line on-step">          test -n "$VERSION"</span></code></pre>
+<p>El comando <code>test -n</code> falla cuando el texto está vacío. Gracias a <code>bash -e</code>, el step se detiene ahí mismo. Si quieres, vuelve a escribir mal el nombre y comprueba que esta vez falla.</p></details></div>
+<p>Cuando termines, asegúrate de que el último run en <code>main</code> pase, para que el Día 3 arranque desde un repositorio que funciona.</p>
+
+<h2>Qué recordar de hoy</h2>
+<ul>
+<li><code>${{ … }}</code> se reemplaza por texto antes de que arranque el shell. <code>$NAME</code> lo reemplaza el shell mientras se ejecuta.</li>
+<li>Pon las expressions en <code>env</code> y usa la variable en <code>run</code>. Así un valor no puede convertirse en código.</li>
+<li>Un valor cruza hacia otro <span class="job">job</span> en cuatro piezas: un <span class="step">step</span> output, un job output, <code>needs</code> y una expression que lo lee.</li>
+<li>Un archivo cruza hacia otro job como un artifact, sin su permiso de ejecución.</li>
+<li>Un valor que falta es texto vacío, no un error. Compara los outputs con el texto que esperas y comprueba los valores importantes con <code>test -n</code>.</li>
+</ul>
+<p>Si un run hace algo que no sabes explicar, trae su log y el archivo de tu workflow al chat.</p>
+<h3>De dónde salen estos datos</h3>
+<ul>
+<li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/contexts">Contexts</a>: <code>github</code>, <code>steps</code>, <code>needs</code> y dónde se puede usar cada uno</li>
+<li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/expressions">Expressions</a>: operadores, comillas y qué cuenta como verdadero</li>
+<li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands">Workflow commands</a>: <code>GITHUB_OUTPUT</code></li>
+<li><a href="https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/pass-job-outputs">Passing information between jobs</a></li>
+<li><a href="https://docs.github.com/en/actions/tutorials/store-and-share-data">Store and share data with artifacts</a>, y las páginas de <a href="https://github.com/actions/upload-artifact">upload-artifact</a> y <a href="https://github.com/actions/download-artifact">download-artifact</a></li>
+<li><a href="https://docs.github.com/en/actions/reference/security/secure-use">Secure use</a>: por qué las expressions deben ir en <code>env</code></li>
+</ul>
+<p><a href="day-01.html">Día 1</a> · <a href="../index.html">Volver al plan del curso</a></p>
+
+<script src="../../scripts/questions.js"></script>
+<script src="../../scripts/copy.js"></script>
+<script src="../../scripts/walkthrough.js"></script>
+<script src="../../scripts/index-card.js"></script>
+</body>
+</html>

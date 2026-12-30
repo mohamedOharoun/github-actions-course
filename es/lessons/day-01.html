@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Día 1: Modelo de ejecución</title>
+<link rel="stylesheet" href="../../styles/course.css">
+<script src="../../scripts/theme.js"></script>
+</head>
+<body>
+<h1>Día 1: El modelo de ejecución</h1>
+<p class="lead">Al final de hoy, GitHub ejecutará tus comandos en sus propias máquinas cada vez que hagas push, y podrás explicar qué ocurre ahí dentro.</p>
+<p>Todavía no necesitas saber nada sobre GitHub Actions. Empezamos por el problema que resuelve. Luego ponemos nombre a sus partes, las examinamos una por una y pruebas el conjunto completo en un repositorio real.</p>
+<p class="muted">Las partes 1 a 8 son la lección. La parte 9 es el laboratorio y la parte 10 es el ejercicio.</p>
+
+<h2>1. El problema que resuelve GitHub Actions</h2>
+<p>Imagina que tú y otras cuatro personas trabajáis en el mismo proyecto. Tiene tests y todo el mundo ha acordado ejecutarlos antes de hacer push. Tarde o temprano fallan dos cosas:</p>
+<ul>
+<li><strong>Alguien se olvida.</strong> Un cambio roto llega a los demás y nadie sabe qué push lo provocó.</li>
+<li><strong>Los tests solo pasan en un portátil.</strong> Ese portátil tiene instalado un programa que el proyecto necesita y que nadie apuntó. En cualquier otro sitio, el proyecto falla.</li>
+</ul>
+<p>Ambos problemas tienen la misma solución: dejar que un ordenador ejecute los tests después de cada push, y que parta de una máquina limpia que no tenga nada tuyo instalado. Comprobar cada cambio automáticamente de esta forma se llama <strong>integración continua</strong>, o CI.</p>
+<p>GitHub Actions es la herramienta de GitHub para eso. Ejecuta comandos en una máquina por ti cuando ocurre algo en tu repositorio. Alguien hace push de un commit, arranca una máquina, ejecuta los tests y GitHub muestra si pasaron. Los comandos pueden hacer cualquier cosa, así que los equipos también lo usan para publicar y desplegar su software.</p>
+<p>Para configurarlo respondes tres preguntas, y cada respuesta tiene un nombre:</p>
+<ul>
+<li><strong>¿Cuándo debe ejecutarse?</strong> Un <span class="event">event</span> es algo que ocurre en un repositorio, como un push.</li>
+<li><strong>¿Dónde debe ejecutarse?</strong> Un <span class="job">job</span> es un grupo de comandos que se ejecuta en una máquina. Esa máquina se llama <strong>runner</strong>.</li>
+<li><strong>¿Qué debe ejecutarse?</strong> Un <span class="step">step</span> es una tarea dentro de un job. Los steps de un job se ejecutan en orden, uno tras otro.</li>
+</ul>
+<p>Escribes esas respuestas en un archivo llamado <strong>workflow</strong>. Cada vez que un event inicia ese workflow, GitHub crea un <strong>run</strong>: una ejecución concreta del archivo, con su propio resultado y sus propios logs. Un mismo workflow puede tener cientos de runs.</p>
+<figure>
+<svg viewBox="0 0 600 250" role="img" aria-label="Un event inicia un run. El run contiene dos jobs, y cada job contiene dos steps en orden." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<rect x="4" y="100" width="110" height="50" fill="var(--event)"/>
+<path d="M120 125h48M160 118l8 7-8 7" fill="none" stroke="var(--muted)" stroke-width="2"/>
+<rect x="176" y="4" width="420" height="242" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/>
+<g fill="none" stroke="var(--job)" stroke-width="2"><rect x="196" y="44" width="180" height="184"/><rect x="396" y="44" width="180" height="184"/></g>
+<g fill="var(--job)"><rect x="196" y="44" width="180" height="38"/><rect x="396" y="44" width="180" height="38"/></g>
+<g fill="var(--step)"><rect x="216" y="98" width="140" height="42"/><rect x="216" y="168" width="140" height="42"/><rect x="416" y="98" width="140" height="42"/><rect x="416" y="168" width="140" height="42"/></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M286 142v22M279 157l7 7 7-7M486 142v22M479 157l7 7 7-7"/></g>
+<text x="386" y="30" fill="var(--ink)">un run del workflow</text>
+<g fill="var(--paper)"><text x="59" y="131">event</text><text x="286" y="69">job</text><text x="486" y="69">job</text><text x="286" y="125">step 1</text><text x="286" y="195">step 2</text><text x="486" y="125">step 1</text><text x="486" y="195">step 2</text></g>
+</svg>
+<figcaption>Un event inicia un run. Un run contiene jobs, y un job contiene steps.</figcaption>
+</figure>
+
+<h2>2. Cómo leer un archivo de workflow</h2>
+<p>Un workflow es un archivo de texto en la carpeta <code>.github/workflows/</code> de tu repositorio. El nombre de la carpeta debe ser exactamente ese, y el nombre del archivo debe terminar en <code>.yml</code> o <code>.yaml</code>. Vamos a leer uno completo.</p>
+<div class="walkthrough">
+<pre tabindex="0"><code><span class="line">name: Hello</span><span class="line"></span><span class="line on-event">on:</span><span class="line on-event">  push:</span><span class="line on-event">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line on-job">  greet:</span><span class="line on-job">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - name: Say hello</span><span class="line on-step">        run: echo "Hello"</span><span class="line on-step">      - name: Say where we are</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "This folder is:"</span><span class="line on-step">          pwd</span></code></pre>
+<div>
+<h3>El formato: YAML</h3>
+<p>El archivo está escrito en YAML, que solo tiene unas pocas reglas importantes aquí:</p>
+<ul>
+<li><code>key: value</code> asigna un valor a algo.</li>
+<li>La indentación significa «pertenece a». <code>runs-on</code> está indentado bajo <code>greet</code>, así que describe el job <code>greet</code>. Usa espacios, nunca tabuladores.</li>
+<li>Un guion inicia un elemento de una lista. <code>steps</code> es una lista, porque ahí el orden importa.</li>
+<li><code>|</code> conserva las líneas indentadas que siguen como varias líneas de texto.</li>
+</ul>
+<p>Conviene conocer una trampa desde ahora. En YAML, dos puntos seguidos de un espacio separan una clave de su valor. Por eso <code>run: echo "Folder: here"</code> es un archivo inválido, aunque el comando de shell esté bien. Pon un comando así debajo de <code>|</code>, donde los dos puntos son texto normal.</p>
+<h3>El significado</h3>
+<ul>
+<li><code>name</code> en la primera línea es el título del workflow, tal como lo muestra GitHub.</li>
+<li><code>on</code> enumera los events que inician el workflow. <code>push</code> significa cualquier push de commits o tags. <code>workflow_dispatch</code> añade un botón en GitHub para que también puedas lanzar un run a mano. Con un solo event, la forma corta <code>on: push</code> en una sola línea significa lo mismo.</li>
+<li><code>jobs</code> contiene los jobs. Tú eliges sus nombres. Este archivo tiene uno, llamado <code>greet</code>.</li>
+<li><code>runs-on</code> indica qué tipo de runner necesita el job. El valor es una etiqueta, y GitHub busca una máquina que la lleve.</li>
+<li><code>steps</code> enumera los steps. <code>run</code> contiene comandos de shell, y <code>name</code> es solo un título para los logs. Puedes omitir el nombre y empezar directamente con <code>- run:</code>.</li>
+</ul>
+<p>La etiqueta <code>ubuntu-latest</code> significa «la versión de Ubuntu que GitHub usa actualmente por defecto», no una versión fija. <a href="https://github.com/actions/runner-images">Ahora apunta a Ubuntu 26.04</a>, y apuntó a 24.04 hasta el otoño de 2026. Por tanto, un workflow puede cambiar de comportamiento aunque nadie lo haya editado. Cuando la versión exacta importa, escribe <code>ubuntu-26.04</code>.</p>
+</div>
+</div>
+
+<h2>3. De un push a un run</h2>
+<p>Cuando haces push, ocurre esto:</p>
+<ol>
+<li>GitHub registra el event junto con el commit al que corresponde.</li>
+<li>Mira en <code>.github/workflows/</code> <strong>tal como existe esa carpeta en ese commit</strong>.</li>
+<li>Por cada archivo de workflow cuyo <code>on</code> incluya ese event, crea un run.</li>
+<li>Cada job espera hasta que haya disponible un runner con la etiqueta adecuada.</li>
+<li>El runner ejecuta los steps en orden y envía su salida de vuelta como logs.</li>
+</ol>
+<p>El segundo punto explica muchas cosas. Un workflow forma parte de tu código, así que se versiona con tu código. No existe una copia aparte guardada en los ajustes de GitHub.</p>
+<form class="question">
+<fieldset>
+<legend>Cambias un workflow en una branch nueva llamada <code>experiment</code> y haces push de esa branch. El workflow tiene <code>on: push</code>, y <code>main</code> todavía tiene la versión antigua. ¿Qué se ejecuta?</legend>
+<label class="option" data-why="Esto trata a main como el lugar donde se configuran los workflows. Para un push, vuelve a mirar desde qué commit lee GitHub esa carpeta."><input type="radio" name="q1"><span>La versión antigua, porque <code>main</code> es la branch por defecto</span></label>
+<label class="option" data-why="Hacer merge importa para lo que contiene main. Pero el push ya ocurrió, y fue el push de un commit concreto."><input type="radio" name="q1"><span>Nada, hasta que el cambio se integre en <code>main</code></span></label>
+<label class="option"><input type="radio" name="q1" data-correct><span>La versión nueva de <code>experiment</code></span></label>
+<label class="option" data-why="GitHub no recoge archivos de workflow de cada branch. Cada event corresponde a un único commit."><input type="radio" name="q1"><span>Ambas versiones, un run de cada una</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El event corresponde al commit del que hiciste push, y GitHub lee los archivos de workflow desde ese commit. Ese commit contiene la versión nueva. Esto es útil: puedes probar un cambio en un workflow en una branch antes de que llegue a <code>main</code>. Otros events sí exigen que el archivo esté en la branch por defecto. <code>workflow_dispatch</code> es uno de ellos, así que su botón solo aparece cuando el archivo ya está en <code>main</code>.</p></details>
+</form>
+
+<h2>4. Cada job tiene su propia máquina</h2>
+<p>Con <code>runs-on: ubuntu-latest</code>, el runner es una máquina virtual que GitHub arranca para tu job. <strong>Cada job recibe una máquina nueva</strong>, incluso cuando hay varios jobs en el mismo workflow. Cuando el job termina, esa máquina no se guarda para ti.</p>
+<p>Cada máquina tiene su propio disco. Así que cualquier cosa que un job ponga en ese disco, como un archivo o un paquete instalado, no estará en ningún otro job ni en el siguiente run.</p>
+<pre tabindex="0"><code><span class="line">name: Two machines</span><span class="line">on: push</span><span class="line"></span><span class="line">jobs:</span><span class="line on-job">  build:</span><span class="line on-job">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - run: echo "version 1" &gt; app.txt</span><span class="line"></span><span class="line on-job">  test:</span><span class="line on-job">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - run: echo "I am on another machine"</span></code></pre>
+<figure>
+<svg viewBox="0 0 600 190" role="img" aria-label="El job build y el job test se ejecutan en dos máquinas separadas. El disco de build contiene app.txt. El disco de test no." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<g fill="none" stroke="var(--job)" stroke-width="2"><rect x="4" y="4" width="276" height="182"/><rect x="320" y="4" width="276" height="182"/></g>
+<g fill="var(--job)"><rect x="4" y="4" width="276" height="42"/><rect x="320" y="4" width="276" height="42"/></g>
+<g fill="var(--paper)"><text x="142" y="31">build, en máquina A</text><text x="458" y="31">test, en máquina B</text></g>
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><rect x="34" y="76" width="216" height="80"/><rect x="350" y="76" width="216" height="80"/></g>
+<g fill="var(--ink)"><text x="142" y="107">disco de A</text><text x="458" y="107">disco de B</text></g>
+<text x="142" y="137" fill="var(--ink)" font-family="IBM Plex Mono, monospace" font-weight="400" font-size="17">app.txt</text>
+<text x="458" y="137" fill="var(--muted)" font-weight="400">sin app.txt</text>
+</svg>
+<figcaption>Dos jobs, dos discos. Nada los conecta.</figcaption>
+</figure>
+<p>Como las máquinas están separadas, no hay motivo para que un job espere a otro. <strong>Por defecto, los jobs se ejecutan a la vez.</strong> Si un job debe esperar, indícalo con <code>needs</code>:</p>
+<pre tabindex="0"><code><span class="line on-job">  test:</span><span class="line on-job">    needs: build</span><span class="line">    runs-on: ubuntu-latest</span></code></pre>
+<p>Ahora <code>test</code> solo arranca después de que <code>build</code> haya terminado con éxito.</p>
+<p class="muted">Dos matices a esta imagen. Los runners de una sola CPU de GitHub usan un contenedor limpio en lugar de una máquina virtual completa, lo que lleva a las mismas conclusiones. Una empresa también puede conectar sus propias máquinas como runners, y esas sí pueden conservar archivos entre jobs. Ese es el tema del Día 5. Hasta entonces, «runner» significa una máquina limpia de GitHub.</p>
+<form class="question">
+<fieldset>
+<legend>El job <code>build</code> ejecuta <code>echo "version 1" &gt; app.txt</code>. El job <code>test</code> tiene <code>needs: build</code> y ejecuta <code>cat app.txt</code>. ¿Qué encuentra <code>test</code>?</legend>
+<label class="option" data-why="Es cierto que needs hace esperar a test, pero needs solo responde a &quot;cuándo&quot;. Piensa en qué disco está leyendo cat."><input type="radio" name="q2"><span>El archivo, porque <code>needs</code> lo hizo esperar hasta que se escribiera</span></label>
+<label class="option" data-why="Pertenecer al mismo run agrupa los jobs en la página de GitHub, pero no los pone en la misma máquina."><input type="radio" name="q2"><span>El archivo, porque ambos jobs pertenecen al mismo run</span></label>
+<label class="option" data-why="Eso sería una carrera entre dos jobs. Aquí needs fija el orden, así que el resultado es siempre el mismo."><input type="radio" name="q2"><span>A veces el archivo, según qué job sea más rápido</span></label>
+<label class="option"><input type="radio" name="q2" data-correct><span>Ningún archivo</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El archivo se escribió en el disco de la máquina que ejecutó <code>build</code>. El job <code>test</code> se ejecuta en otra máquina con otro disco. <code>needs</code> controla el orden y nada más. Para mover un archivo entre jobs tienes que enviarlo a un sitio al que ambas máquinas puedan acceder, algo que veremos en el Día 2.</p></details>
+</form>
+
+<h2>5. La máquina no tiene tu código</h2>
+<p>Cada step <code>run</code> empieza en una carpeta llamada <strong>workspace</strong>. Su ruta está en la variable <code>GITHUB_WORKSPACE</code>. En una máquina limpia, esa carpeta está vacía. Tu repositorio no está ahí.</p>
+<p>Puede sorprender, pero se deduce de la parte anterior. La máquina no se creó para tu repositorio, y no todos los jobs necesitan tu código. Un job que sí lo necesite debe descargarlo primero:</p>
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line">      - run: ls -A</span></code></pre>
+<p>Este step tiene <code>uses</code> en lugar de <code>run</code>. No contiene comandos. Nombra una <strong>action</strong>: un programa ya hecho que realiza una tarea concreta, publicado en un repositorio. Aquí el repositorio es <a href="https://github.com/actions/checkout"><code>actions/checkout</code></a>, mantenido por GitHub, y <code>@v7</code> elige su versión. La action descarga tu repositorio en el workspace, en el commit que inició el run.</p>
+<p>Por defecto descarga solo ese commit, no todo el historial. Por eso <code>git log</code> en el runner muestra un único commit.</p>
+
+<h2>6. Cada step <code>run</code> es un proceso nuevo</h2>
+<p>Los steps de un job comparten máquina y disco. Así que podrías esperar que cada step continuara justo donde terminó el anterior, como si estuvieras escribiendo en una sola terminal. No es así, porque los steps <em>no</em> comparten shell. Para ver qué cambia esto, aplica aquí una regla que ya conoces de Linux.</p>
+<h3>Qué posee un proceso</h3>
+<p>Un programa en ejecución es un proceso, y cada proceso tiene sus propias variables de entorno. La regla exacta es esta:</p>
+<ul>
+<li>Cuando un proceso inicia otro, el proceso nuevo recibe una <strong>copia</strong> del entorno.</li>
+<li>A partir de ahí, ambos son independientes. Si el proceso nuevo cambia su copia, el proceso que lo inició nunca ve ese cambio.</li>
+</ul>
+<p>La carpeta actual funciona igual. Cada proceso tiene la suya.</p>
+<p>Puedes comprobar la regla en tu portátil. Cada uno de estos comandos inicia un nuevo <code>bash</code>:</p>
+<pre tabindex="0"><code><span class="line">$ bash -c 'export GREETING=hello; echo "first: [$GREETING]"'</span><span class="line">first: [hello]</span><span class="line">$ bash -c 'echo "second: [$GREETING]"'</span><span class="line">second: []</span></code></pre>
+<p><code>export</code> sí funcionó. Puso <code>GREETING</code> en el entorno del primer <code>bash</code>, donde lo recibiría cualquier programa iniciado por <em>ese</em> <code>bash</code>. Pero el segundo <code>bash</code> lo inició tu terminal, que nunca tuvo esa variable.</p>
+<h3>Lo mismo en un runner</h3>
+<p>En la máquina hay un pequeño programa que lleva a cabo el job. Lo llamaremos el programa del runner. Para cada step <code>run</code>, guarda tus comandos en un script e inicia un nuevo <code>bash</code> para ejecutarlo. Cuando el script termina, ese <code>bash</code> también termina.</p>
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line on-step">      - run: |</span><span class="line on-step">          export GREETING=hello</span><span class="line on-step">          echo "written to disk" &gt; note.txt</span><span class="line on-step">      - run: |</span><span class="line on-step">          echo "[$GREETING]"</span><span class="line on-step">          cat note.txt</span></code></pre>
+<figure>
+<svg viewBox="0 0 600 316" role="img" aria-label="El programa del runner inicia un proceso bash distinto para cada step. El step 1 tiene GREETING definido como hello. El step 2 no lo tiene. El step 1 escribe note.txt en el disco y el step 2 lo lee." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<rect x="4" y="4" width="592" height="46" fill="var(--job)"/><text x="300" y="33" fill="var(--paper)">programa del runner</text>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M142 52v48M135 93l7 7 7-7M458 52v48M451 93l7 7 7-7M142 198v48M135 239l7 7 7-7M458 248v-48M451 207l7-7 7 7"/></g>
+<g fill="var(--ink)" font-weight="400" text-anchor="start"><text x="156" y="82">inicia</text><text x="472" y="82">inicia</text><text x="156" y="228">escribe</text><text x="472" y="228">lee</text></g>
+<g fill="var(--step)"><rect x="12" y="104" width="260" height="92"/><rect x="328" y="104" width="260" height="92"/></g>
+<g fill="var(--paper)"><text x="142" y="138">bash para step 1</text><text x="458" y="138">bash para step 2</text>
+<text x="142" y="172" font-family="IBM Plex Mono, monospace" font-weight="400" font-size="17">GREETING=hello</text><text x="458" y="172" font-weight="400">sin GREETING</text></g>
+<rect x="4" y="250" width="592" height="60" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"/>
+<text x="300" y="287" fill="var(--ink)">disco del job: <tspan font-family="IBM Plex Mono, monospace" font-weight="400" font-size="17">note.txt</tspan></text>
+</svg>
+<figcaption>El programa del runner inicia ambas shells. Ninguna inicia a la otra.</figcaption>
+</figure>
+<p>El segundo step imprime <code>[]</code> y luego <code>written to disk</code>. La variable pertenecía a un proceso que ya terminó. El archivo pertenece al disco, que dura tanto como el job.</p>
+<p>Así que la regla es: <strong>lo que pertenece al proceso termina con el step, y lo que pertenece a la máquina dura hasta que termina el job.</strong> Un <code>cd</code> se pierde entre steps por el mismo motivo, porque la carpeta actual pertenece al proceso. Cada step vuelve a empezar en el workspace.</p>
+<p>Las líneas bajo un mismo <code>run: |</code> forman un solo script en un solo proceso. Entre esas líneas, <code>export</code> y <code>cd</code> se comportan como estás acostumbrado.</p>
+<form class="question">
+<fieldset>
+<legend>El step 1 ejecuta <code>export MODE=test</code>. El step 2 del mismo job imprime <code>$MODE</code> y no obtiene nada. ¿Cuál es la causa?</legend>
+<label class="option" data-why="No hace falta borrar nada. Piensa en dónde se guardó la variable y si ese lugar sigue existiendo en el step 2."><input type="radio" name="q3"><span>El programa del runner borra las variables entre steps por seguridad</span></label>
+<label class="option" data-why="export sí pasa la variable a otros programas: a los que inicia esa shell. Piensa en qué proceso inició la shell del step 2."><input type="radio" name="q3"><span><code>export</code> solo afecta a la shell actual, así que hace falta un comando más fuerte</span></label>
+<label class="option"><input type="radio" name="q3" data-correct><span>La variable estaba en el entorno de la shell del step 1, y la shell del step 2 no fue iniciada por esa shell</span></label>
+<label class="option" data-why="Eso sería cierto para dos jobs distintos. Estos son dos steps de un mismo job."><input type="radio" name="q3"><span>El step 2 se ejecuta en una máquina distinta</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>Un proceso recibe su entorno del proceso que lo inicia. El programa del runner inicia ambas shells, y un cambio dentro de la shell del step 1 nunca sube de vuelta hasta él. Por eso el programa del runner no tiene ningún <code>MODE</code> que pasar al step 2. Escribir el <code>export</code> en <code>~/.bashrc</code> tampoco serviría: el archivo sobreviviría, pero un <code>bash</code> que ejecuta un script no lo lee.</p></details>
+</form>
+
+<h2>7. Cómo pasar una variable a propósito</h2>
+<p>Hay dos formas de entregar una variable a varios steps. Ambas funcionan comunicándoselo al programa del runner, porque es él quien inicia cada shell.</p>
+<h3>Ya conoces el valor de antemano: <code>env</code></h3>
+<p>Escríbelo en el workflow. El programa del runner lo pone en el entorno de cada shell que inicia.</p>
+<pre tabindex="0"><code><span class="line on-job">  greet:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    env:</span><span class="line on-job">      GREETING: hello</span><span class="line">    steps:</span><span class="line">      - run: echo "$GREETING"</span><span class="line">      - run: echo "$GREETING again"</span></code></pre>
+<p>Ambos steps imprimen el saludo. El lugar donde pongas <code>env</code> decide quién lo recibe: un step, un job o todos los jobs si está en el nivel superior del archivo.</p>
+<h3>Un step calcula el valor: <code>GITHUB_ENV</code></h3>
+<p>Un step no puede cambiar el entorno del programa del runner, pero sí puede dejar un mensaje en el disco. Para cada step, el programa del runner prepara un archivo y pone su ruta en la variable <code>GITHUB_ENV</code>. El step añade líneas con la forma <code>NAME=value</code> a ese archivo. <strong>Cuando el step ha terminado</strong>, el programa del runner lee el archivo y entrega esas variables a todos los steps posteriores del job.</p>
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line on-step">      - run: echo "TODAY=$(date +%F)" &gt;&gt; "$GITHUB_ENV"</span><span class="line">      - run: echo "Today is $TODAY"</span></code></pre>
+<p>Este orden temporal tiene una consecuencia: el step que escribe la variable no puede leerla todavía como <code>$TODAY</code>. Su propia shell arrancó antes de que el archivo tuviera contenido.</p>
+<h3>Todo lo visto hasta ahora en una tabla</h3>
+<p>¿Sigue activo el efecto en una línea posterior del mismo step, en el siguiente step y en otro job?</p>
+<table>
+<thead><tr><th scope="col">Si haces esto</th><th scope="col">Mismo step</th><th scope="col">Siguiente step</th><th scope="col">Otro job</th></tr></thead>
+<tbody>
+<tr><td><code>export</code> de una variable</td><td>se conserva</td><td>se pierde</td><td>se pierde</td></tr>
+<tr><td><code>cd</code> a una carpeta</td><td>se conserva</td><td>se pierde</td><td>se pierde</td></tr>
+<tr><td>Escribir en <code>GITHUB_ENV</code></td><td>aún no definida</td><td>se conserva</td><td>se pierde</td></tr>
+<tr><td>Escribir un archivo</td><td>se conserva</td><td>se conserva</td><td>se pierde</td></tr>
+<tr><td>Instalar un paquete</td><td>se conserva</td><td>se conserva</td><td>se pierde</td></tr>
+</tbody>
+</table>
+<form class="question">
+<fieldset>
+<legend>Un único step contiene dos líneas: <code>echo "SIZE=big" &gt;&gt; "$GITHUB_ENV"</code> y luego <code>echo "[$SIZE]"</code>. ¿Qué imprime la segunda línea?</legend>
+<label class="option" data-why="La línea ya está en el archivo en ese momento, pero bash no busca variables ahí. Piensa en quién lee ese archivo y cuándo lo hace."><input type="radio" name="q4"><span><code>[big]</code>, porque el archivo se escribió una línea antes</span></label>
+<label class="option"><input type="radio" name="q4" data-correct><span><code>[]</code></span></label>
+<label class="option" data-why="Una shell sustituye $SIZE por el valor de la variable. Solo mostraría el nombre si el texto estuviera entre comillas simples."><input type="radio" name="q4"><span><code>[$SIZE]</code>, porque la variable no se conoce</span></label>
+<label class="option" data-why="Por defecto, bash trata una variable sin definir como texto vacío. Eso no es un error."><input type="radio" name="q4"><span>Nada, porque el step se detiene con un error</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>Para <code>bash</code>, <code>GITHUB_ENV</code> es simplemente la ruta de un archivo normal. El programa del runner lee ese archivo después de que el step haya terminado y entonces entrega <code>SIZE</code> a los siguientes steps. Si también necesitas el valor dentro del mismo step, define además una variable normal de shell con <code>SIZE=big</code>.</p></details>
+</form>
+
+<h2>8. Cómo falla un step y cómo leer el fallo</h2>
+<p>Todo proceso de Linux termina con un número llamado exit code. Cero significa éxito y cualquier otro valor significa fallo. El programa del runner solo mira el exit code de la shell del step y nada más. No entiende lo que imprimes, así que un step puede escribir «ERROR» cien veces y seguir pasando.</p>
+<p>Por defecto, un fallo se propaga así:</p>
+<ol>
+<li>El step se marca como fallido.</li>
+<li>Los steps posteriores del job se omiten.</li>
+<li>El job se marca como fallido.</li>
+<li>Cualquier job que dependa de él con <code>needs</code> se omite.</li>
+<li>El run se marca como fallido.</li>
+</ol>
+<h3>¿Qué comando decide?</h3>
+<p>En Linux, el programa del runner arranca tu script con <code>bash -e</code>. La opción <code>-e</code> le dice a <code>bash</code> que se detenga en el primer comando que falle y termine con el exit code de ese comando. Así, normalmente no se pasa por alto un fallo en mitad de un step.</p>
+<p>Hay un hueco importante. En un pipeline como <code>a | b</code>, <code>bash</code> por defecto toma solo el exit code del <em>último</em> comando. Si <code>a</code> falla y <code>b</code> tiene éxito, el pipeline cuenta como éxito y <code>-e</code> no tiene nada ante lo que reaccionar.</p>
+<p>Escribir <code>shell: bash</code> en el step cierra ese hueco. Parece redundante, pero <a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax">entonces GitHub arranca <code>bash</code> con más opciones</a>. Una de ellas es <code>pipefail</code>, que hace que un pipeline falle si cualquiera de sus comandos falla.</p>
+<pre tabindex="0"><code><span class="line on-step">      - shell: bash</span><span class="line on-step">        run: ./run-tests | tee results.txt</span></code></pre>
+<form class="question">
+<fieldset>
+<legend>Un step ejecuta <code>./run-tests | tee results.txt</code> y no define <code>shell</code>. Los tests fallan, así que <code>./run-tests</code> termina con exit code 1. <code>tee</code> guarda la salida sin problemas. ¿Qué muestra GitHub para este step?</legend>
+<label class="option" data-why="Para eso sirve -e, pero -e reacciona al exit code de todo el pipeline. Fíjate en qué comando lo proporciona."><input type="radio" name="q5"><span>Fallido, porque <code>-e</code> se detiene en el primer fallo</span></label>
+<label class="option" data-why="El programa del runner no lee lo que imprimen los tests. Solo recibe un número."><input type="radio" name="q5"><span>Fallido, porque la salida contiene fallos de tests</span></label>
+<label class="option"><input type="radio" name="q5" data-correct><span>Correcto</span></label>
+<label class="option" data-why="Un step solo se omite cuando nunca llega a iniciarse. Este se ejecutó hasta el final."><input type="radio" name="q5"><span>Omitido, porque los tests no terminaron bien</span></label>
+</fieldset>
+<details><summary>Respuesta</summary><p>El exit code del pipeline viene de <code>tee</code>, que tuvo éxito, así que la shell termina con 0. Los tests están rotos y el run sale en verde, lo cual es peor que un run en rojo porque nadie mira. Con <code>shell: bash</code>, el mismo step falla como debe.</p></details>
+</form>
+<h3>Cómo leer un run fallido</h3>
+<p>Abre la pestaña <strong>Actions</strong> del repositorio, luego el run y luego el job fallido. GitHub abre el step que falló por ti. Sigue este orden:</p>
+<ol>
+<li><strong>Encuentra el primer step fallido.</strong> Todo lo que se omitió después es una consecuencia, no la causa.</li>
+<li><strong>Lee el final de su log.</strong> Termina con una línea como <code>Error: Process completed with exit code 1.</code> Esa línea solo informa del número.</li>
+<li><strong>Lee hacia arriba desde ahí</strong> hasta encontrar el mensaje del comando que falló. Esa es la causa.</li>
+</ol>
+<p>El número también puede ayudar. El exit code 127 significa que la shell no encontró el comando, normalmente porque no está instalado en esa máquina. El exit code 126 significa que el archivo existía pero no se pudo ejecutar, normalmente porque le falta permiso de ejecución.</p>
+
+<h2>9. Laboratorio: ver el modelo en acción</h2>
+<p>Vas a crear un repositorio real y ejecutar un workflow cuatro veces, añadiendo unas pocas líneas cada vez. Antes de cada push, di qué esperas ver. Después, abre los logs y compara.</p>
+<h3>Prepara el repositorio</h3>
+<p>En GitHub, <a href="https://github.com/new">crea un repositorio nuevo</a> llamado <code>actions-practice</code>. Hazlo público, porque los runners estándar de GitHub son gratuitos para repositorios públicos. No añadas un README ni ningún otro archivo. Todo el mundo puede ver un repositorio público, así que nunca pongas nada privado en él.</p>
+<p>Luego, en una terminal, sustituye <code>YOUR-NAME</code> por tu nombre de usuario de GitHub:</p>
+<pre tabindex="0"><code><span class="line">cd ~/github-actions-course/practice</span><span class="line">git init -b main</span><span class="line">git remote add origin git@github.com:YOUR-NAME/actions-practice.git</span><span class="line">echo "# Actions practice" &gt; README.md</span><span class="line">mkdir -p .github/workflows</span></code></pre>
+<p class="muted">Esta dirección usa SSH. Si en su lugar usas una dirección HTTPS con un personal access token, GitHub solo acepta un push que contenga archivos de workflow si el token tiene permiso para modificar workflows.</p>
+<h3>Run 1: una máquina vacía</h3>
+<p>Crea el archivo <code>.github/workflows/day-01.yml</code> con este contenido:</p>
+<pre tabindex="0"><code><span class="line">name: Day 1</span><span class="line"></span><span class="line on-event">on:</span><span class="line on-event">  push:</span><span class="line on-event">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line on-job">  look:</span><span class="line on-job">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - name: Look before checkout</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "Process number: $$"</span><span class="line on-step">          pwd</span><span class="line on-step">          ls -A</span></code></pre>
+<p><code>$$</code> es el número del proceso de la shell actual, y <code>ls -A</code> lista también los archivos ocultos. Envíalo a GitHub:</p>
+<pre tabindex="0"><code><span class="line">git add -A</span><span class="line">git commit -m "Add the Day 1 workflow"</span><span class="line">git push -u origin main</span></code></pre>
+<p>Abre la pestaña <strong>Actions</strong>, luego el run, luego el job <code>look</code> y despliega el step.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> un número de proceso y la ruta del workspace. <code>ls -A</code> no imprime nada, porque el workspace está vacío.</p></div>
+<p>Merece la pena mirar dos cosas más. El step <strong>Set up job</strong>, que tú no escribiste, te dice qué versión de Ubuntu tiene la máquina. Y si despliegas la primera línea de tu propio step, verás con qué shell se inició, incluido el <code>-e</code> de la parte 8.</p>
+<h3>Run 2: traer el código</h3>
+<p>Añade estas líneas al final del archivo. Mantén la indentación exactamente como aparece aquí, para que formen parte de la misma lista de steps:</p>
+<pre tabindex="0"><code><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Look after checkout</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "Process number: $$"</span><span class="line on-step">          ls -A</span></code></pre>
+<p>Haz commit y push. Esta vez basta con un simple <code>git push</code>.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> tu <code>README.md</code>, <code>.github</code> y <code>.git</code> solo en el segundo listado. También aparece un archivo llamado <code>.gitkeep</code>: es un marcador vacío de la carpeta del curso. Los dos números de proceso son distintos, porque cada step tuvo su propia shell.</p></div>
+<p>El log también incluye al final un step llamado <strong>Post Run actions/checkout@v7</strong>. Una action puede añadir un step de limpieza como este. Aquí elimina las credenciales que se usaron para la descarga.</p>
+<h3>Run 3: ¿qué sobrevive a un step?</h3>
+<p>Añade dos steps más al final:</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Change three things</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "I am on the disk" &gt; note.txt</span><span class="line on-step">          export GREETING=hello</span><span class="line on-step">          cd /tmp</span><span class="line on-step">          echo "Greeting: [$GREETING], folder: $PWD"</span><span class="line on-step">      - name: Check what survived</span><span class="line on-step">        run: |</span><span class="line on-step">          echo "Greeting: [$GREETING], folder: $PWD"</span><span class="line on-step">          cat note.txt</span></code></pre>
+<p>Apunta las tres líneas que esperas obtener de estos dos steps. Después haz commit y push.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<p>El primer step imprime el saludo y <code>/tmp</code>. El segundo imprime un saludo vacío, <code>[]</code>, y la ruta del workspace. Luego imprime <code>I am on the disk</code>. La variable y la carpeta pertenecían a la primera shell. El archivo pertenece a la máquina.</p></details></div>
+<h3>Run 4: pasar la variable adelante</h3>
+<p>En el step <strong>Change three things</strong>, añade esto como última línea, con la misma indentación que las líneas anteriores:</p>
+<pre tabindex="0"><code><span class="line on-step">          echo "GREETING=hello" &gt;&gt; "$GITHUB_ENV"</span></code></pre>
+<p>Haz commit y push.</p>
+<div class="note passed"><p><strong>Deberías ver</strong> <code>[hello]</code> también en el último step. La carpeta sigue siendo el workspace, porque pasaste la variable y no el <code>cd</code>.</p></div>
+<p>Ahora vuelve a mirar <strong>Look before checkout</strong>. Sigue sin listar nada, aunque el run 3 dejó un <code>README.md</code> y un <code>note.txt</code> en su disco. Aquella era otra máquina.</p>
+<div class="note"><details><summary>Ver el archivo completo tras el run 4</summary>
+<pre tabindex="0"><code><span class="line">name: Day 1</span><span class="line"></span><span class="line">on:</span><span class="line">  push:</span><span class="line">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line">  look:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line">      - name: Look before checkout</span><span class="line">        run: |</span><span class="line">          echo "Process number: $$"</span><span class="line">          pwd</span><span class="line">          ls -A</span><span class="line">      - uses: actions/checkout@v7</span><span class="line">      - name: Look after checkout</span><span class="line">        run: |</span><span class="line">          echo "Process number: $$"</span><span class="line">          ls -A</span><span class="line">      - name: Change three things</span><span class="line">        run: |</span><span class="line">          echo "I am on the disk" &gt; note.txt</span><span class="line">          export GREETING=hello</span><span class="line">          cd /tmp</span><span class="line">          echo "Greeting: [$GREETING], folder: $PWD"</span><span class="line">          echo "GREETING=hello" &gt;&gt; "$GITHUB_ENV"</span><span class="line">      - name: Check what survived</span><span class="line">        run: |</span><span class="line">          echo "Greeting: [$GREETING], folder: $PWD"</span><span class="line">          cat note.txt</span></code></pre>
+</details></div>
+
+<h2>10. Predice y luego rómpelo</h2>
+<p>Añade un segundo job al final del archivo. <code>other</code> debe tener la misma indentación que <code>look</code>:</p>
+<pre tabindex="0"><code><span class="line on-job">  other:</span><span class="line on-job">    needs: look</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - name: Read the note</span><span class="line on-step">        run: cat note.txt</span><span class="line on-step">      - name: Say goodbye</span><span class="line on-step">        run: echo "Goodbye, $GREETING"</span></code></pre>
+<p>Antes de hacer push, anota tus respuestas:</p>
+<ol>
+<li>¿En qué orden se ejecutan los dos jobs?</li>
+<li>¿Qué step falla primero y qué dirá su mensaje de error?</li>
+<li>¿Qué ocurre con <strong>Say goodbye</strong>?</li>
+<li>¿Cuáles son los resultados de <code>look</code>, de <code>other</code> y del run completo?</li>
+</ol>
+<p>Haz push y luego encuentra la causa en el log con el método de la parte 8.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary>
+<ol>
+<li><code>look</code> se ejecuta primero, porque <code>other</code> depende de él con <code>needs</code>.</li>
+<li><strong>Read the note</strong> falla con <code>cat: note.txt: No such file or directory</code> y exit code 1. La nota está en el disco de otra máquina.</li>
+<li>Se omite, porque falló un step anterior. Tampoco habría impreso ningún saludo, ya que <code>GITHUB_ENV</code> solo llega a steps posteriores del mismo job.</li>
+<li><code>look</code> pasa, <code>other</code> falla y, por tanto, el run falla.</li>
+</ol></details></div>
+<p>Ahora haz una predicción más: si borras la línea <code>needs: look</code>, ¿cuál de tus cuatro respuestas cambia? Pruébalo.</p>
+<div class="note"><details><summary>Compara con lo que deberías ver</summary><p>Solo la primera. Ahora los jobs se ejecutan a la vez, pero la nota sigue estando en otra máquina. <code>needs</code> nunca fue lo que impidió ver el archivo, y tampoco puede traerlo de vuelta.</p></details></div>
+<p>Cuando termines, borra el job <code>other</code> y haz push otra vez, para que el Día 2 empiece desde un run que pasa. Cómo pasar datos entre jobs correctamente es donde empieza el Día 2.</p>
+
+<h2>Qué llevarse de hoy</h2>
+<ul>
+<li>Un <span class="event">event</span> inicia un run usando el archivo de workflow del commit de ese event.</li>
+<li>Cada <span class="job">job</span> recibe una máquina nueva con un workspace vacío. Los jobs se ejecutan a la vez salvo que <code>needs</code> fije un orden.</li>
+<li>Cada <span class="step">step</span> <code>run</code> es una shell nueva. Los archivos duran hasta que termina el job, mientras que las variables y la carpeta actual terminan con el step.</li>
+<li>Para pasar una variable adelante, comunícaselo al programa del runner: con <code>env</code> o mediante <code>GITHUB_ENV</code>.</li>
+<li>Un step <code>run</code> pasa o falla únicamente por su exit code.</li>
+</ul>
+<p>Si un run hace algo que no puedes explicar, trae su log y tu archivo de workflow al chat.</p>
+<h3>De dónde salen estos datos</h3>
+<ul>
+<li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax">Workflow syntax</a>: jobs, steps, <code>needs</code>, <code>env</code> y shells</li>
+<li><a href="https://docs.github.com/en/actions/concepts/workflows-and-actions/workflows">Workflows</a>: cómo un event da lugar a un run</li>
+<li><a href="https://docs.github.com/en/actions/concepts/runners/github-hosted-runners">GitHub-hosted runners</a>: máquinas limpias</li>
+<li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands">Workflow commands</a>: <code>GITHUB_ENV</code></li>
+<li><a href="https://docs.github.com/en/actions/monitoring-and-troubleshooting-workflows/monitoring-workflows/using-workflow-run-logs">Using workflow run logs</a></li>
+</ul>
+<p><a href="../index.html">Volver al plan del curso</a></p>
+
+<script src="../../scripts/questions.js"></script>
+<script src="../../scripts/copy.js"></script>
+<script src="../../scripts/walkthrough.js"></script>
+<script src="../../scripts/index-card.js"></script>
+</body>
+</html>

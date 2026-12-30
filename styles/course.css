@@ -154,7 +154,7 @@ pre > code { font-size: 1.03rem; display: block; width: max-content; min-width: 
 @media (min-width: 75rem) {
   .walkthrough {
     --half: min(50vw - 2rem, 41rem);
-    --rest: 4rem; /* where the panel settles, just below the theme button */
+    --rest: 5.5rem; /* where the panel settles, just below the theme and language buttons */
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
     margin: 3rem calc(50% - var(--half));
@@ -227,6 +227,8 @@ figcaption { margin-top: .5rem; color: var(--muted); font-size: 1.1rem; }
 .option.right::after, .option.wrong::after { margin-left: auto; font-weight: 600; white-space: nowrap; }
 .option.right::after { content: "Correct"; color: var(--passed); }
 .option.wrong::after { content: "Not this one"; color: var(--failed); }
+:lang(es) .option.right::after { content: "Correcto"; }
+:lang(es) .option.wrong::after { content: "Esta no"; }
 .question button {
   padding: .4rem 1.1rem;
   border: 1px solid var(--job);
@@ -244,9 +246,19 @@ summary { cursor: pointer; font-weight: 600; color: var(--job); }
 details[open] > summary { margin-bottom: .5rem; }
 details > :last-child { margin-bottom: 0; }
 
-/* ---------- Theme button (added by scripts/theme.js) ---------- */
-.theme-button { position: absolute; top: .75rem; right: .75rem; }
-.theme-button, .index-button {
+/* ---------- Theme and language controls (added by scripts/theme.js) ---------- */
+.page-controls {
+  position: absolute;
+  z-index: 2;
+  top: .75rem;
+  right: .75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: .35rem;
+  pointer-events: none;
+}
+.theme-button, .index-button, .lang-button {
   display: flex;
   gap: .45rem;
   align-items: center;
@@ -258,6 +270,7 @@ details > :last-child { margin-bottom: 0; }
   font: 600 .95rem/1.4 "Source Serif 4", Georgia, serif;
   cursor: pointer;
 }
+.theme-button, .lang-button, .lang-panel { pointer-events: auto; }
 .theme-button::before {
   content: "";
   width: .8em;
@@ -266,9 +279,51 @@ details > :last-child { margin-bottom: 0; }
   border-radius: 50%;
   background: linear-gradient(90deg, currentColor 50%, transparent 50%);
 }
-.theme-button:hover, .index-button:hover { border-color: var(--job); background: var(--job-line); }
+.theme-button:hover, .index-button:hover, .lang-button:hover { border-color: var(--job); background: var(--job-line); }
 /* Stay in the corner while scrolling when there is room beside the text. */
-@media (min-width: 62rem) { .theme-button { position: fixed; } }
+@media (min-width: 62rem) { .page-controls { position: fixed; } }
+@media (max-width: 62rem) { body { padding-top: 5.25rem; } }
+
+/* Language switcher: matches the index button, folds open below the theme button. */
+.lang-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: .88rem;
+  line-height: 1.4;
+}
+.lang-fold { display: grid; grid-template-rows: 0fr; }
+.lang-card.open .lang-fold { grid-template-rows: 1fr; }
+.lang-fold > div { min-height: 0; overflow: hidden; }
+.lang-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 4.5rem;
+  margin-top: .3rem;
+  padding: .25rem .35rem;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper);
+}
+.lang-card a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .2rem .4rem;
+  font-weight: 400;
+  color: var(--muted);
+  text-decoration: none;
+}
+.lang-card a:hover { background: none; color: var(--ink); text-decoration: underline 1px; }
+.lang-card a[aria-current] { font-weight: 600; color: var(--ink); }
+.lang-card a[aria-current]::after {
+  content: "";
+  width: .35em;
+  height: .35em;
+  border-radius: 50%;
+  background: currentColor;
+}
 
 /* ---------- Index (added by scripts/index-card.js) ----------
    Plain ink in the margin, like the notes in a book. Its button is the twin
@@ -285,7 +340,7 @@ details > :last-child { margin-bottom: 0; }
   pointer-events: none; /* only its visible parts can be clicked */
 }
 .index-button, .index-panel { pointer-events: auto; }
-.index-button::after {
+.index-button::after, .lang-button::after {
   content: "";
   width: .4em;
   height: .4em;
@@ -293,7 +348,7 @@ details > :last-child { margin-bottom: 0; }
   border-width: 0 1.5px 1.5px 0;
   transform: translateY(-.1em) rotate(45deg);
 }
-.index-card.open .index-button::after { transform: translateY(.1em) rotate(-135deg); }
+.index-card.open .index-button::after, .lang-card.open .lang-button::after { transform: translateY(.1em) rotate(-135deg); }
 
 /* The row grows from nothing, so the list folds open. */
 .index-fold { display: grid; grid-template-rows: 0fr; }
@@ -353,13 +408,13 @@ details > :last-child { margin-bottom: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .index-card.ready { transition: transform .3s ease, visibility .3s; }
   .index-card.ready.open { transition: transform .3s ease; }
-  .index-card.ready .index-fold { transition: grid-template-rows .3s ease; }
+  .index-card.ready .index-fold, .lang-card.ready .lang-fold { transition: grid-template-rows .25s ease; }
 }
 
 @media print {
   :root body { background-image: none !important; }
   :root, :root[data-theme] { color-scheme: light; }
-  .theme-button, .copy-button, .index-card, .index-tab { display: none; }
+  .page-controls, .theme-button, .copy-button, .index-card, .index-tab { display: none; }
   body { max-width: none; padding: 0; }
   pre, .question, .note, figure { break-inside: avoid; }
 }
