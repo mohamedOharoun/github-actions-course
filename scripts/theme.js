@@ -38,11 +38,17 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = "theme-button";
+    button.innerHTML =
+      '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<path d="M8 1.5A6.5 6.5 0 0 0 8 14.5Z" fill="currentColor"/>' +
+      '<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
+      "</svg><span></span>";
+    const buttonLabel = button.querySelector("span");
 
     const other = () => (root.dataset.theme === "dark" ? "light" : "dark");
     const label = () => {
       const next = other();
-      button.textContent = next === "dark" ? text.dark : text.light;
+      buttonLabel.textContent = next === "dark" ? text.dark : text.light;
       button.setAttribute("aria-label", next === "dark" ? text.darkAria : text.lightAria);
     };
     button.addEventListener("click", () => {

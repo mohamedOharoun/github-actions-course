@@ -271,13 +271,11 @@ details > :last-child { margin-bottom: 0; }
   cursor: pointer;
 }
 .theme-button, .lang-button, .lang-panel { pointer-events: auto; }
-.theme-button::before {
-  content: "";
-  width: .8em;
-  height: .8em;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+.theme-button svg {
+  flex: none;
+  display: block;
+  width: .9em;
+  height: .9em;
 }
 .theme-button:hover, .index-button:hover, .lang-button:hover { border-color: var(--job); background: var(--job-line); }
 /* Stay in the corner while scrolling when there is room beside the text. */
