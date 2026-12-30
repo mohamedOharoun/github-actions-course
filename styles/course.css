@@ -1,0 +1,365 @@
+@import url("fonts.css");
+/* To bring back the original, plain dark mode, remove the comment marks around
+   the next line. It must stay above all other rules. */
+/* @import url("dark-original.css"); */
+
+/* ---------- Colors ----------
+   Event = ochre, job = navy, step = charcoal.
+   Green and red are only for passed and failed. */
+:root {
+  /* light-dark(light color, dark color). Light is the default;
+     the theme button (scripts/theme.js) sets data-theme. */
+  color-scheme: light;
+  --paper: light-dark(#eee7d9, #0a0b0d);
+  --ink: light-dark(#1d2733, #e6dfd1);
+  --muted: light-dark(#575b5f, #a7a39a);
+  --rule: light-dark(#c9bea8, #303238);
+  --code-bg: light-dark(#e4dbc9, #15171b);
+
+  --event: light-dark(#7a5209, #d6a94f);
+  --job: light-dark(#1f3a5f, #9bb7d6);
+  --step: light-dark(#3a3d42, #c6c3bb);
+  --passed: light-dark(#2f5d3a, #8dbb94);
+  --failed: light-dark(#8c3226, #e8a092);
+
+  /* backgrounds for the code lines being discussed: sand, slate, gray */
+  --event-line: light-dark(#dcc893, #3a3119);
+  --job-line: light-dark(#c3cfd8, #1f3246);
+  --step-line: light-dark(#cfccc6, #2a2c32);
+
+  /* backgrounds for answered questions */
+  --passed-fill: light-dark(#cdd7b4, #28392c);
+  --failed-fill: light-dark(#e8c0ab, #4d2a24);
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* ---------- Page ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+/* Every size is relative to this one. Raise it to enlarge everything.
+   To enlarge only the reading text, raise the font size of body. */
+html { font-size: 112.5%; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0 auto;
+  padding: 3rem 1.25rem 5rem;
+  max-width: 46rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.25rem/1.65 "Source Serif 4", Georgia, serif;
+}
+/* Paper: uneven pulp, a very fine grain and thin fibers, with no light or shadow
+   (paper.webp) under a veil of the page color. A thinner veil makes it stronger. */
+:root:not([data-theme="dark"]) body {
+  --veil: color-mix(in srgb, var(--paper) 61%, transparent);
+  background-image: linear-gradient(var(--veil), var(--veil)), url("paper.webp");
+  background-size: 100% 100%, 640px;
+}
+/* Dark specks can't show on a dark page, so there the texture is painted: small,
+   flat brush strokes with bristle lines (ink-wash.webp) under a veil of the page color.
+   A thinner veil makes them stronger. It is thickest behind the text. */
+:root[data-theme="dark"] body {
+  --veil: color-mix(in srgb, var(--paper) 94%, transparent);
+  --veil-edge: color-mix(in srgb, var(--paper) 90%, transparent);
+  background-image: linear-gradient(90deg, var(--veil-edge), var(--veil) 30% 70%, var(--veil-edge)), url("ink-wash.webp");
+  background-size: 100% 100%, 900px;
+}
+@media (max-width: 45rem) { body { font-size: 1.125rem; } }
+h1, h2, h3 { line-height: 1.25; font-weight: 650; text-wrap: balance; }
+h1 { font-size: 2.3rem; margin: 0 0 .75rem; }
+h2 { font-size: 1.65rem; margin: 3rem 0 .75rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+h3 { font-size: 1.35rem; margin: 2rem 0 .5rem; }
+p, ul, ol { margin: 0 0 1.1rem; }
+a {
+  color: var(--job);
+  font-weight: 600;
+  text-decoration: underline 1px;
+  text-underline-offset: .2em;
+  border-radius: 2px;
+}
+a:hover { background: var(--job-line); text-decoration-thickness: 2px; }
+/* Links that leave the course get a small arrow. */
+a[href^="http"]::after { content: "\2197" / ""; margin-left: .15em; font-size: .8em; }
+:focus-visible { outline: 2px solid var(--job); outline-offset: 3px; }
+.lead { font-size: 1.4rem; line-height: 1.55; }
+.muted { color: var(--muted); }
+/* The course plan (index.html) stays a little smaller than the lessons. */
+.plan { font-size: 1.125rem; }
+
+table { width: 100%; border-collapse: collapse; margin: 0 0 1.5rem; }
+th, td { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+
+/* ---------- Labels in the text ---------- */
+.event, .job, .step {
+  padding: .05em .4em .1em;
+  border-radius: 2px;
+  color: var(--paper);
+  font-weight: 600;
+  font-size: .92em;
+  white-space: nowrap;
+}
+.event { background: var(--event); }
+.job { background: var(--job); }
+.step { background: var(--step); }
+
+/* ---------- Code ---------- */
+code, pre { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+code { font-size: .88em; }
+:not(pre) > code { background: var(--code-bg); padding: .1em .3em; border-radius: 2px; }
+pre {
+  margin: 0 0 1.5rem;
+  padding: 1rem 0;
+  overflow-x: auto;
+  background: var(--code-bg);
+  border: 1px solid var(--rule);
+  line-height: 1.6;
+}
+pre > code { font-size: 1.03rem; display: block; width: max-content; min-width: 100%; }
+/* One span per line, with no line breaks between the spans. */
+.line { display: block; min-height: 1.6em; padding: 0 1rem; border-left: 4px solid transparent; }
+.line.on-event { background: var(--event-line); border-color: var(--event); }
+.line.on-job { background: var(--job-line); border-color: var(--job); }
+.line.on-step { background: var(--step-line); border-color: var(--step); }
+
+/* Copy button (added by scripts/copy.js) */
+.code-block { position: relative; margin: 0 0 1.5rem; }
+.code-block pre { margin: 0; }
+.copy-button {
+  position: absolute;
+  top: .4rem;
+  right: .4rem;
+  padding: .35rem;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.copy-button svg {
+  display: block;
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.copy-button:hover { background: var(--paper); color: var(--ink); }
+/* On narrow screens the first line needs the full width, so it starts lower. */
+@media (max-width: 45rem) { .code-block pre { padding-top: 2.6rem; } }
+
+/* ---------- Walkthrough: long code beside its explanation ----------
+   The first child is the code, the second is the explanation. On narrow
+   windows they simply follow each other. On wide ones they share a panel:
+   the right side is one tall pane, and the code stays in view inside it. */
+@media (min-width: 75rem) {
+  .walkthrough {
+    --half: min(50vw - 2rem, 41rem);
+    --rest: 4rem; /* where the panel settles, just below the theme button */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    margin: 3rem calc(50% - var(--half));
+    scroll-margin-top: var(--rest);
+    border: 1px solid var(--rule);
+    border-top: 2px solid var(--muted);
+    background: color-mix(in srgb, var(--code-bg) 40%, var(--paper));
+  }
+  .walkthrough::before {
+    content: "";
+    grid-area: 1 / 2;
+    border-left: 1px solid var(--rule);
+    background: var(--code-bg);
+  }
+  .walkthrough > :first-child {
+    grid-area: 1 / 2;
+    align-self: start;
+    position: sticky;
+    top: var(--rest);
+    margin: 0 0 0 1px;
+  }
+  .walkthrough pre {
+    max-height: calc(100vh - var(--rest) - 1rem);
+    padding: 2rem 0;
+    overflow: auto;
+    border: 0;
+    background: none;
+  }
+  .walkthrough > :last-child { grid-area: 1 / 1; padding: 2rem 2.25rem; }
+  .walkthrough > :last-child > :first-child { margin-top: 0; }
+  .walkthrough > :last-child > :last-child { margin-bottom: 0; }
+}
+
+/* ---------- Diagrams ---------- */
+figure { margin: 0 0 1.5rem; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { margin-top: .5rem; color: var(--muted); font-size: 1.1rem; }
+
+/* ---------- Notes: passed and failed ---------- */
+.note { margin: 0 0 1.5rem; padding: .1rem 0 .1rem 1rem; border-left: 4px solid var(--rule); }
+.note > :last-child { margin-bottom: 0; }
+.note.passed { border-color: var(--passed); }
+.note.failed { border-color: var(--failed); }
+.note.passed strong { color: var(--passed); }
+.note.failed strong { color: var(--failed); }
+
+/* ---------- Questions (scripts/questions.js adds the button and feedback) ---------- */
+.question { margin: 0 0 1.5rem; padding: 1.1rem 1.25rem; border: 1px solid var(--rule); }
+.question > :last-child { margin-bottom: 0; }
+.question fieldset { margin: 0 0 1rem; padding: 0; border: 0; min-width: 0; }
+.question legend { padding: 0; margin-bottom: .75rem; font-weight: 600; }
+.option {
+  display: flex;
+  gap: .7rem;
+  align-items: baseline;
+  margin-bottom: .5rem;
+  padding: .5rem .8rem;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.option input { flex: none; margin: 0; accent-color: var(--job); transform: translateY(.1em); }
+.option:hover { border-color: var(--job); }
+.option:has(:checked) { background: var(--job-line); border-color: var(--job); }
+.option:has(:focus-visible) { outline: 2px solid var(--job); outline-offset: 2px; }
+.option:has(:disabled) { cursor: default; }
+.option.right, .option.wrong { border-width: 2px; padding: calc(.5rem - 1px) calc(.8rem - 1px); }
+.option.right { background: var(--passed-fill); border-color: var(--passed); }
+.option.wrong { background: var(--failed-fill); border-color: var(--failed); }
+.option.right::after, .option.wrong::after { margin-left: auto; font-weight: 600; white-space: nowrap; }
+.option.right::after { content: "Correct"; color: var(--passed); }
+.option.wrong::after { content: "Not this one"; color: var(--failed); }
+.question button {
+  padding: .4rem 1.1rem;
+  border: 1px solid var(--job);
+  border-radius: 3px;
+  background: var(--job);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.question button:hover { background: var(--ink); border-color: var(--ink); }
+.feedback { margin: .8rem 0; }
+.feedback:empty { margin: 0 0 .8rem; }
+summary { cursor: pointer; font-weight: 600; color: var(--job); }
+details[open] > summary { margin-bottom: .5rem; }
+details > :last-child { margin-bottom: 0; }
+
+/* ---------- Theme button (added by scripts/theme.js) ---------- */
+.theme-button { position: absolute; top: .75rem; right: .75rem; }
+.theme-button, .index-button {
+  display: flex;
+  gap: .45rem;
+  align-items: center;
+  padding: .25rem .7rem;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 .95rem/1.4 "Source Serif 4", Georgia, serif;
+  cursor: pointer;
+}
+.theme-button::before {
+  content: "";
+  width: .8em;
+  height: .8em;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+.theme-button:hover, .index-button:hover { border-color: var(--job); background: var(--job-line); }
+/* Stay in the corner while scrolling when there is room beside the text. */
+@media (min-width: 62rem) { .theme-button { position: fixed; } }
+
+/* ---------- Index (added by scripts/index-card.js) ----------
+   Plain ink in the margin, like the notes in a book. Its button is the twin
+   of the theme button in the opposite corner. */
+.index-card {
+  --wide: 14; /* width in rem; the script reads it */
+  position: fixed;
+  z-index: 1;
+  top: .75rem;
+  left: .75rem;
+  width: calc(var(--wide) * 1rem);
+  font-size: .88rem;
+  line-height: 1.4;
+  pointer-events: none; /* only its visible parts can be clicked */
+}
+.index-button, .index-panel { pointer-events: auto; }
+.index-button::after {
+  content: "";
+  width: .4em;
+  height: .4em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-.1em) rotate(45deg);
+}
+.index-card.open .index-button::after { transform: translateY(.1em) rotate(-135deg); }
+
+/* The row grows from nothing, so the list folds open. */
+.index-fold { display: grid; grid-template-rows: 0fr; }
+.index-card.open .index-fold { grid-template-rows: 1fr; }
+.index-fold > div { min-height: 0; overflow: hidden; }
+.index-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 4rem);
+  margin-top: .6rem;
+  padding: .3rem .4rem;
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+/* On top of the text, it needs a surface of its own. */
+.over .index-panel { border-color: var(--rule); background: var(--paper); }
+
+.index-list { position: relative; margin: 0; padding: 0; overflow-y: auto; list-style: none; scrollbar-width: thin; }
+.index-card a { font-weight: 400; color: var(--muted); text-decoration: none; }
+.index-card a:hover { background: none; color: var(--ink); text-decoration: underline 1px; }
+.index-list a { display: flex; gap: .5rem; padding: .2rem 0; }
+.index-number {
+  flex: none;
+  width: 1.5rem;
+  height: 1.4em;
+  border: 1.5px solid transparent;
+  text-align: center;
+  line-height: calc(1.4em - 3px);
+  font-variant-numeric: lining-nums;
+}
+/* The current part: its number is circled, as if with a pen. */
+.index-list a[aria-current] { font-weight: 600; color: var(--ink); }
+[aria-current] .index-number { border-color: currentColor; border-radius: 55% 45% 52% 48% / 48% 58% 42% 52%; }
+.index-card .index-plan { flex: none; margin-top: .5rem; padding: .5rem 0 .2rem .35rem; border-top: 1px solid var(--rule); }
+
+/* The tab for narrow windows, at the bottom edge. */
+.index-tab {
+  display: none;
+  position: fixed;
+  z-index: 1;
+  bottom: 0;
+  left: 1.25rem;
+  padding: .2rem .8rem;
+  border: 1px solid var(--rule);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 .95rem/1.4 "Source Serif 4", Georgia, serif;
+  cursor: pointer;
+}
+@media (max-width: 66rem) {
+  .index-card { visibility: hidden; transform: translateX(-120%); }
+  .index-card.open { visibility: visible; transform: none; }
+  .index-tab:not(:has(+ .open)) { display: block; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .index-card.ready { transition: transform .3s ease, visibility .3s; }
+  .index-card.ready.open { transition: transform .3s ease; }
+  .index-card.ready .index-fold { transition: grid-template-rows .3s ease; }
+}
+
+@media print {
+  :root body { background-image: none !important; }
+  :root, :root[data-theme] { color-scheme: light; }
+  .theme-button, .copy-button, .index-card, .index-tab { display: none; }
+  body { max-width: none; padding: 0; }
+  pre, .question, .note, figure { break-inside: avoid; }
+}

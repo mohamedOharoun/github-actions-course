@@ -1,0 +1,8 @@
+# Local practice repository and non-reading course files
+practice/
+guides/
+AGENTS.md
+lessons/*/
+lessons/.gitkeep
+styles/preview.html
+styles/dark-original.css

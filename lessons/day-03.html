@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 3: Real CI</title>
+<link rel="stylesheet" href="../styles/course.css">
+<script src="../scripts/theme.js"></script>
+</head>
+<body>
+<h1>Day 3: Real CI</h1>
+<p class="lead">By the end of today, every push will test a small but real project, together with the other software it needs, and you'll be able to say which parts of that setup may go missing without breaking anything.</p>
+<p>So far, your workflows ran a few shell commands. Real projects need more than that: other people's code, and other programs. A fresh machine doesn't have them. Today you learn how a <span class="job">job</span> gets them.</p>
+<p class="muted">Parts 1 to 8 are the lesson. Part 9 is the lab, and part 10 is the exercise.</p>
+
+<h2>1. The problem: a project is never alone</h2>
+<p>Imagine a small shop on the web. When a customer orders something, the website must answer quickly, but sending the confirmation e-mail is slow. So the website only leaves a note, "order 1001 needs an e-mail", and goes on. A second program picks up the notes, one by one, and sends the e-mails.</p>
+<p>The place where the notes wait is called a <strong>queue</strong>. A program that looks after queues is called a message broker, and the one we'll use is <strong>RabbitMQ</strong>. One program puts messages into a queue, and another takes them out, oldest first. That is all you need to know about it today.</p>
+<p>The shop is written in PHP. You don't need to know PHP, because the code is ready for you and it's short. To test this shop on a fresh machine, you need two things that aren't in its own code:</p>
+<ul>
+<li><strong>Libraries:</strong> code that other people wrote and the shop uses, for example to talk to RabbitMQ. They have to be downloaded (part 3), and that can be made faster (parts 4 and 5).</li>
+<li><strong>A running RabbitMQ:</strong> another program, which must be up while the tests run (parts 6 and 7).</li>
+</ul>
+<p>First, let's see what a test is, and what GitHub knows about it.</p>
+
+<h2>2. What a test tells GitHub</h2>
+<p>An automated test is a piece of code that uses your program and compares the result with what it should be. Here is one from the shop. Prices are in cents, to avoid fractions:</p>
+<pre tabindex="0"><code><span class="line">$order = new Order();</span><span class="line">$order-&gt;add(price: 450, quantity: 2);</span><span class="line">$order-&gt;add(price: 350, quantity: 1);</span><span class="line"></span><span class="line">self::assertSame(1250, $order-&gt;total());</span></code></pre>
+<p>It creates an order, adds two products at 450 and one at 350, and then states that the total must be the same as 1250. If it is something else, the test fails.</p>
+<p>A tool called <strong>PHPUnit</strong> finds all the tests of a project, runs them, and prints a report. Every language has a tool like it. What matters for GitHub is how that tool <em>ends</em>: with exit code 0 if every test passed, and with another number if one didn't.</p>
+<p>You know the rest from Day 1. The runner program looks at the exit code and at nothing else. So GitHub Actions has no special feature for tests. A test step is an ordinary <span class="step">step</span>:</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Run the unit tests</span><span class="line on-step">        run: vendor/bin/phpunit --testsuite unit</span></code></pre>
+<p><code>vendor/bin/phpunit</code> is the path of the program, and <code>--testsuite unit</code> picks one group of tests. The shop has two groups:</p>
+<ul>
+<li>A <strong>unit test</strong> checks one piece of the code by itself, such as the total of an order. It needs no other program and takes milliseconds.</li>
+<li>An <strong>integration test</strong> checks that your code works together with something else. Here, it puts an order number into a real RabbitMQ queue and takes it out again.</li>
+</ul>
+<p>It makes sense to run the unit tests first. If they fail, <code>bash</code> ends with an error, the later steps are skipped, and you get the answer sooner.</p>
+
+<h2>3. Getting the libraries</h2>
+<p>PHPUnit is itself a library, and so is the code that talks to RabbitMQ. A tool called <strong>Composer</strong> downloads them. If you know <code>npm</code> or <code>pip</code>, it does the same job for PHP. It works with two files, and the difference between them is important today.</p>
+<h3>The wish and the record</h3>
+<p><code>composer.json</code> is written by people. It says which libraries the project wants, and which versions would be acceptable:</p>
+<pre tabindex="0"><code><span class="line">"phpunit/phpunit": "^13.5"</span></code></pre>
+<p><code>^13.5</code> means "13.5 or newer, but below 14". Many versions satisfy that, and next month there will be more. So this file alone doesn't tell you what you'll get.</p>
+<p><code>composer.lock</code> is written by Composer. When someone chooses or updates the libraries, Composer picks one exact version of each, including the libraries that those libraries need, and records them all in this file. It is called a <strong>lock file</strong>, and it is committed like the rest of the code.</p>
+<h3>Installing</h3>
+<p>This command reads the lock file and gets exactly the versions recorded there:</p>
+<pre tabindex="0"><code><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Install the libraries</span><span class="line on-step">        run: composer install</span></code></pre>
+<p>It downloads each library as a zip file and unpacks it into the folder <code>vendor/</code> in your project. That is where <code>vendor/bin/phpunit</code> comes from. The folder <code>vendor/</code> isn't committed, because anyone can rebuild it from the lock file.</p>
+<p>The machine needs PHP and Composer for this. GitHub's Ubuntu machines <a href="https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md">come with both</a>. <code>ubuntu-latest</code> currently has PHP 8.5. The label therefore decides the PHP version too, and as you saw on Day 1, the meaning of that label changes over time.</p>
+<form class="question">
+<fieldset>
+<legend>A project has <code>composer.json</code> with <code>^13.5</code>, as above, but nobody committed a <code>composer.lock</code>. Its workflow runs <code>composer install</code> and then the tests. Yesterday the run passed. Today someone starts it again for the same commit, and it fails. What is the most likely cause?</legend>
+<label class="option" data-why="Every run starts on a fresh machine, so yesterday's vendor/ is gone. Nothing old can be left over."><input type="radio" name="q1"><span>The run used the old <code>vendor/</code> folder from yesterday</span></label>
+<label class="option"><input type="radio" name="q1" data-correct><span>A new version of a library was published, and today's run installed it</span></label>
+<label class="option" data-why="If that were a hard rule, yesterday's run would have failed as well. The only difference between the two runs is the day."><input type="radio" name="q1"><span><code>composer install</code> fails when there is no lock file</span></label>
+<label class="option" data-why="The commit is the same, so its files are the same. Which part of the setup isn't fixed by the commit?"><input type="radio" name="q1"><span>The code of the project changed in between</span></label>
+</fieldset>
+<details><summary>Show the answer</summary><p>Without a lock file, Composer has only the wish. It picks the newest versions that satisfy <code>^13.5</code> <em>at that moment</em>, so the same commit can give different libraries on different days. With a committed lock file, both runs would have installed the same versions. An update then becomes a commit of its own, and if it breaks something, you can see which change did it.</p></details>
+</form>
+
+<h2>4. Keeping downloads: the cache</h2>
+<p>The shop has only two wishes, but they lead to 30 libraries. Every run starts on an empty disk, so every run downloads the same 30 zip files. A large project can have hundreds, and spend minutes on them.</p>
+<p>A <strong>cache</strong> is a copy of files that GitHub keeps from one run, so that later runs can start with them. The action <a href="https://github.com/actions/cache"><code>actions/cache</code></a> does the work. The question is which files to keep.</p>
+<p>Composer already has a habit that helps. It stores every zip file it downloads in a folder of its own, outside your project, and looks there before it downloads anything. On your laptop, that folder stays. On a fresh machine it's always empty, so the habit is useless, unless we put the files back.</p>
+<div class="walkthrough">
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Find Composer's download folder</span><span class="line on-step">        id: composer</span><span class="line on-step">        run: |</span><span class="line on-step">          dir=$(composer config cache-files-dir)</span><span class="line on-step">          echo "dir=$dir" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line on-step">      - name: Keep the downloads</span><span class="line on-step">        uses: actions/cache@v6</span><span class="line on-step">        with:</span><span class="line on-step">          path: ${{ steps.composer.outputs.dir }}</span><span class="line on-step">          key: composer-${{ hashFiles('composer.lock') }}</span><span class="line on-step">          restore-keys: composer-</span><span class="line">      - name: Install the libraries</span><span class="line">        run: composer install</span></code></pre>
+<div>
+<h3>Find the folder</h3>
+<p>The command <code>composer config cache-files-dir</code> prints the path of that folder. The first step keeps it in a shell variable and then writes it to <code>GITHUB_OUTPUT</code>, so it becomes a step output, as on Day 2. We ask Composer instead of writing down a path, because the path depends on how the machine is set up.</p>
+<h3><code>path</code>: what to keep</h3>
+<p>The action has three inputs here. <code>path</code> is the file or folder to put back now, and to save for later.</p>
+<h3><code>key</code>: the label</h3>
+<p>GitHub stores the whole folder as one package, like a box with a label. The label is the <strong>key</strong>, and you choose it. GitHub compares labels only. It never looks at what is inside.</p>
+<p><code>hashFiles</code> is a function that you can use in expressions. It reads a file and computes a <strong>hash</strong>: a long row of letters and digits that depends on every character in the file. The same file always gives the same hash, and changing a single character gives a different one. So this key means "the box that belongs to this exact lock file".</p>
+<p>A hash tells you <em>that</em> the file changed. It can't tell you what changed.</p>
+<h3><code>restore-keys</code>: the second choice</h3>
+<p>If no box has exactly that label, the action looks for one whose label <em>begins</em> with <code>composer-</code>, and takes the newest. That box was made for an older lock file. Why it's still useful comes right after this section.</p>
+<h3>One step, two moments</h3>
+<p>The action runs twice. At its place in the list, it <strong>restores</strong>: it looks for a cache and puts the files on the disk. At the very end of the job, in a step called <strong>Post Keep the downloads</strong>, it <strong>saves</strong>: it stores the folder under the key.</p>
+<p>That is why it stands <em>before</em> <code>composer install</code>. Composer has to find the files when it starts, and by the end of the job the folder also contains whatever was downloaded in between.</p>
+</div>
+</div>
+<figure>
+<svg viewBox="0 0 600 262" role="img" aria-label="The first run finds no cache, downloads 30 files, and saves them to GitHub at its end. The second run restores them from GitHub and downloads nothing." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<rect x="4" y="4" width="592" height="70" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"/>
+<text x="300" y="32" fill="var(--ink)">GitHub's cache storage</text><text x="300" y="59" fill="var(--ink)" font-family="IBM Plex Mono, monospace" font-weight="400" font-size="17">composer-5d2f…</text>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M130 146V80M123 87l7-7 7 7M470 78v66M463 137l7 7 7-7"/></g>
+<g fill="var(--ink)" font-weight="400"><text x="144" y="118" text-anchor="start">saves at the end</text><text x="456" y="118" text-anchor="end">restores early</text></g>
+<g fill="none" stroke="var(--job)" stroke-width="2"><rect x="4" y="150" width="252" height="108"/><rect x="344" y="150" width="252" height="108"/></g>
+<g fill="var(--job)"><rect x="4" y="150" width="252" height="38"/><rect x="344" y="150" width="252" height="38"/></g>
+<g fill="var(--paper)"><text x="130" y="175">job in the first run</text><text x="470" y="175">job in a later run</text></g>
+<g fill="var(--ink)" font-weight="400"><text x="130" y="216">finds no cache,</text><text x="130" y="241">downloads 30 files</text><text x="470" y="216">finds the cache,</text><text x="470" y="241">downloads nothing</text></g>
+</svg>
+<figcaption>Two runs on two machines. The files take a detour through GitHub, as artifacts do, but from one run to another.</figcaption>
+</figure>
+<h3>When one library out of 30 changes</h3>
+<p>Now you update a single library. If the key only says "the lock file is different", how can the job know which of the 30 files it needs? The answer is that two programs are at work, and each asks its own question:</p>
+<table>
+<thead><tr><th scope="col">Who</th><th scope="col">Asks</th><th scope="col">Looks at</th></tr></thead>
+<tbody>
+<tr><td>The cache action</td><td>Which box do I put on the disk?</td><td>only the label, so it's the whole box or nothing</td></tr>
+<tr><td>Composer</td><td>Which zip files are missing?</td><td>each library in the lock file, one by one</td></tr>
+</tbody>
+</table>
+<p>Suppose that the key was <code>composer-aaa</code> before your update, and that it is <code>composer-bbb</code> now. This happens:</p>
+<ol>
+<li>The cache action looks for <code>composer-bbb</code>. There is no such box.</li>
+<li>Because of <code>restore-keys</code>, it takes the newest box that begins with <code>composer-</code>. That is <code>composer-aaa</code>, with the 30 zip files from before the update.</li>
+<li><code>composer install</code> reads the new lock file. For each library, it checks whether the zip file of that exact version is in its folder. It finds 29 and downloads one.</li>
+<li>At the end of the job, the cache action saves the whole folder as a new box, <code>composer-bbb</code>. The next run finds it at once.</li>
+</ol>
+<figure>
+<svg viewBox="0 0 600 300" role="img" aria-label="The box composer-aaa with 30 files is restored into Composer's download folder. Composer finds 29 of the files it needs there and downloads one. The folder is then saved as a new box, composer-bbb." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<g fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2"><rect x="4" y="4" width="220" height="70"/><rect x="376" y="4" width="220" height="70"/></g>
+<g fill="var(--ink)" font-family="IBM Plex Mono, monospace"><text x="114" y="33">composer-aaa</text><text x="486" y="33">composer-bbb</text></g>
+<g fill="var(--ink)" font-weight="400"><text x="114" y="60">30 zip files</text><text x="486" y="60">saved as a new box</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M114 78v54M107 125l7 7 7-7M486 134V80M479 87l7-7 7 7M300 176v40M293 209l7 7 7-7"/></g>
+<g fill="var(--ink)" font-weight="400" font-size="16"><text x="128" y="110" text-anchor="start">2. restore all of it</text><text x="472" y="110" text-anchor="end">4. save all of it</text><text x="314" y="202" text-anchor="start">3. check file by file</text></g>
+<rect x="4" y="138" width="592" height="38" fill="none" stroke="var(--job)" stroke-width="2"/><text x="300" y="163" fill="var(--ink)">Composer's download folder, on the runner</text>
+<rect x="4" y="222" width="592" height="74" fill="var(--step)"/>
+<g fill="var(--paper)"><text x="300" y="252" font-family="IBM Plex Mono, monospace">composer install</text><text x="300" y="280" font-weight="400">29 files are there, 1 is missing, so it downloads 1</text></g>
+</svg>
+<figcaption>Steps 2 to 4 of the list. GitHub moves whole boxes. Only Composer knows about single files.</figcaption>
+</figure>
+<h3>All the cases</h3>
+<p>If a box with the exact key is found, that is called a <strong>cache hit</strong>. Otherwise it is a <strong>cache miss</strong>, even when <code>restore-keys</code> found something similar.</p>
+<table>
+<thead><tr><th scope="col">What exists</th><th scope="col">Restored</th><th scope="col">Saved at the end</th></tr></thead>
+<tbody>
+<tr><td>A cache with the exact key (hit)</td><td>that cache</td><td>nothing</td></tr>
+<tr><td>Only one that begins with <code>composer-</code> (miss)</td><td>the newest of those</td><td>a new cache, under the exact key</td></tr>
+<tr><td>Neither (miss)</td><td>nothing</td><td>a new cache, under the exact key</td></tr>
+</tbody>
+</table>
+<p>Two rules explain the last column:</p>
+<ul>
+<li><strong>A cache never changes once it is saved.</strong> After a hit there is nothing to save, because that name is taken. New content needs a new key.</li>
+<li><strong>Only a job that succeeds saves.</strong> If a step fails, the job doesn't store anything.</li>
+</ul>
+<form class="question">
+<fieldset>
+<legend>Someone deletes the line <code>restore-keys: composer-</code> and leaves the other steps as they are. GitHub has one cache, <code>composer-aaa</code>. Then you update one of the 30 libraries, so the key becomes <code>composer-bbb</code>. What happens in the next run?</legend>
+<label class="option" data-why="Composer could do that if the old files were in its folder. Which line would have put them there?"><input type="radio" name="q2"><span><code>composer-aaa</code> is restored, and Composer downloads one file</span></label>
+<label class="option" data-why="The versions come from the lock file, and that is new. Composer never installs a version only because its zip file is there."><input type="radio" name="q2"><span>The run tests the shop with the old version of the library</span></label>
+<label class="option"><input type="radio" name="q2" data-correct><span>Nothing is restored, Composer downloads all 30 files, and <code>composer-bbb</code> is saved</span></label>
+<label class="option" data-why="Remember the very first run. There was no cache at all then. Did the job need one?"><input type="radio" name="q2"><span>The job fails, because the cache <code>composer-bbb</code> doesn't exist</span></label>
+</fieldset>
+<details><summary>Show the answer</summary><p>The cache action compares labels, and <code>composer-aaa</code> isn't <code>composer-bbb</code>. It doesn't know that the old box holds 29 useful files, and without <code>restore-keys</code> it may not guess. So Composer starts with an empty folder. The run still passes. It is only slower, and only this once, because the next run finds <code>composer-bbb</code>.</p></details>
+</form>
+
+<h2>5. A cache may always be missing</h2>
+<p>You can't rely on finding a cache. Any of these is normal:</p>
+<ul>
+<li><strong>It was removed,</strong> by one of the limits below or by a person.</li>
+<li><strong>It belongs to another branch.</strong> A run can restore caches from its own branch and from the default branch, usually <code>main</code>. It can't see those of other branches.</li>
+<li><strong>It was never saved,</strong> because the job that should have done it failed.</li>
+</ul>
+<p>And with <code>restore-keys</code>, you may get a cache that is <strong>older</strong> than your code.</p>
+<h3>How long it lasts, and how much fits</h3>
+<ul>
+<li><strong>Time:</strong> GitHub deletes a cache that no run has used for 7 days. Every use starts the 7 days again. So a project with a run every few days can keep a cache for months, and one that rests for two weeks starts from nothing.</li>
+<li><strong>Size:</strong> all caches of a repository together may take 10 GB by default. When they exceed that, GitHub deletes the ones that went unused the longest.</li>
+</ul>
+<p>The shop's zip files take about 3.5 MB, so you won't get near the limit. Large projects can, because every new key stores a complete box again, and not only the difference. Old boxes such as <code>composer-aaa</code> need no cleaning up. Nothing uses them any more, so they expire.</p>
+<h3>The rule of the day</h3>
+<p>Since a cache can be missing or old at any time, this must hold: <strong>a cache may change how long a job takes, but never what its result is.</strong> With an empty cache, an old one or a perfect one, the same commit must give the same result.</p>
+<p>The steps in part 4 keep this rule, and it's worth seeing why. <code>composer install</code> <em>always</em> runs, and it always decides by the lock file. The cache only answers the question "do I have to download this file, or do I have it already?" If the answer is wrong, the job loses a few seconds and nothing else.</p>
+<h3>Cache or artifact?</h3>
+<p>Both store files on GitHub, so they are easy to confuse. The difference is what it means when the files aren't there.</p>
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Cache</th><th scope="col">Artifact</th></tr></thead>
+<tbody>
+<tr><td>Contains</td><td>something that you could get again</td><td>something that this run made</td></tr>
+<tr><td>Used by</td><td>later runs</td><td>other jobs of the run, and people</td></tr>
+<tr><td>If it's missing</td><td>the job is slower</td><td>the job must stop</td></tr>
+<tr><td>Example</td><td>downloaded libraries</td><td>the program to be published</td></tr>
+</tbody>
+</table>
+<p class="muted">Never put a password or another secret in a cache. GitHub warns that anyone who can read the repository may be able to get at its contents.</p>
+<form class="question">
+<fieldset>
+<legend>The job <code>build</code> makes a program and stores it with <code>actions/cache</code>. The job <code>release</code> has <code>needs: build</code>, restores it with the same key, and publishes it. This is possible, and it has worked for weeks. What is the best reason to change it?</legend>
+<label class="option" data-why="Caches are stored on GitHub, not on one of the machines. Another job can restore one, and here it has worked for weeks."><input type="radio" name="q3"><span>A cache can't be read by another job, so it must have worked by accident</span></label>
+<label class="option" data-why="Speed isn't the problem. Both make a similar detour through GitHub. Ask what release does on a bad day."><input type="radio" name="q3"><span>An artifact would be faster</span></label>
+<label class="option" data-why="That would be a problem of the key, and you could solve it with a better one. There is an objection that no key can solve."><input type="radio" name="q3"><span>The program changes with every commit, and a key can't express that</span></label>
+<label class="option"><input type="radio" name="q3" data-correct><span>GitHub doesn't promise that the cache will be there, and <code>release</code> can't do without it</span></label>
+</fieldset>
+<details><summary>Show the answer</summary><p>If saving fails or the cache has been deleted, the restoring step finds nothing, and by default that isn't an error. <code>release</code> then goes on without the program. The program is a product of this run and the next job requires it, so it should be an artifact. If an artifact is missing, the download step fails, and you see at once what went wrong.</p></details>
+</form>
+
+<h2>6. A program next to your job: services</h2>
+<p>The libraries are there. Now the integration test needs a running RabbitMQ. You could install it in a step, but that is slow, and it's different for every program. There is a more general way.</p>
+<p>A <strong>container</strong> is a program that runs closed off from the rest of the machine, with its own files and its own network. It is started from an <strong>image</strong>: a package that contains the program and everything it needs. Images are published ready to use, and there is an official one for RabbitMQ. GitHub's Ubuntu machines come with Docker, the tool that starts containers.</p>
+<p>A <strong>service container</strong>, or service, is a container that GitHub Actions starts for a job and removes when the job ends. You describe it, and the runner program does the rest.</p>
+<div class="walkthrough">
+<pre tabindex="0"><code><span class="line">jobs:</span><span class="line">  test:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    services:</span><span class="line on-job">      rabbitmq:</span><span class="line on-job">        image: rabbitmq:4.4</span><span class="line on-job">        ports:</span><span class="line on-job">          - 5672:5672</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line">      - name: Install the libraries</span><span class="line">        run: composer install</span><span class="line on-step">      - name: Test with RabbitMQ</span><span class="line on-step">        run: vendor/bin/phpunit --testsuite integration</span></code></pre>
+<div>
+<h3><code>services</code> belongs to the job</h3>
+<p>It has the same indentation as <code>runs-on</code> and <code>steps</code>. That makes sense: the service isn't one task in the list. It runs beside the steps, during the whole job.</p>
+<h3><code>rabbitmq</code>: a name</h3>
+<p>You choose this name, as you do for a job. A job can have several services, for example a database as well, and each has its own name here.</p>
+<h3><code>image</code>: what to start</h3>
+<p>The part after the colon is the version. If you leave it out, you get whatever is newest that day. You know that problem from the lock file: the same commit could behave differently next month.</p>
+<h3><code>ports</code>: the way in</h3>
+<p>Programs reach each other over the network by a machine's name and a <strong>port</strong>, a number that says which program on that machine you mean. RabbitMQ listens on port 5672.</p>
+<p>But the container has its own network, so that port exists only inside. <code>5672:5672</code> opens a way in. The first number is the port on the runner, and the second is the port in the container. Whoever connects to port 5672 on the runner is passed on to RabbitMQ.</p>
+<h3>The address is <code>localhost</code></h3>
+<p>The steps run directly on the runner, and <code>localhost</code> means "this same machine". So the test connects to <code>localhost</code>, port 5672. Leave out <code>ports</code>, and nothing is listening there.</p>
+</div>
+</div>
+<figure>
+<svg viewBox="0 0 600 262" role="img" aria-label="One runner. On the left, the steps of the job run directly on the machine. On the right, RabbitMQ runs inside a container. The test step reaches it through port 5672 on localhost." font-family="Source Serif 4, serif" font-size="18" font-weight="600" text-anchor="middle">
+<rect x="4" y="4" width="592" height="254" fill="none" stroke="var(--job)" stroke-width="2"/>
+<rect x="4" y="4" width="592" height="38" fill="var(--job)"/><text x="300" y="29" fill="var(--paper)">job test, on one runner</text>
+<g fill="var(--step)"><rect x="24" y="62" width="190" height="42"/><rect x="24" y="126" width="190" height="42"/><rect x="24" y="190" width="190" height="42"/></g>
+<g fill="var(--paper)"><text x="119" y="89">get the code</text><text x="119" y="153">install libraries</text><text x="119" y="217">run the tests</text></g>
+<g fill="none" stroke="var(--muted)" stroke-width="2"><path d="M119 106v16M112 115l7 7 7-7M119 170v16M112 179l7 7 7-7M218 211h148M359 204l7 7-7 7"/></g>
+<text x="290" y="194" fill="var(--ink)" font-family="IBM Plex Mono, monospace" font-weight="400" font-size="15">localhost:5672</text>
+<rect x="382" y="62" width="194" height="170" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/>
+<rect x="370" y="195" width="24" height="32" fill="var(--job)"/>
+<g fill="var(--ink)"><text x="479" y="96">container</text><text x="479" y="140" font-size="21">RabbitMQ</text><text x="484" y="217" font-weight="400" font-size="16">port 5672 inside</text></g>
+</svg>
+<figcaption>The steps and the container share a machine. The mapped port is the only opening between them.</figcaption>
+</figure>
+<p class="muted">You may see workflows that use the service's name as the address, such as <code>rabbitmq</code> instead of <code>localhost</code>. That is right when the steps themselves run in a container, which a job can request with the key <code>container</code>. Then both are on the same container network, and <code>ports</code> isn't needed.</p>
+<p>Here is another workflow with the same service. <code>check-queue.sh</code> is a script in the repository that connects to <code>localhost</code>, port 5672. This is the complete list of jobs:</p>
+<pre tabindex="0"><code><span class="line">jobs:</span><span class="line on-job">  start:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    services:</span><span class="line on-job">      rabbitmq:</span><span class="line on-job">        image: rabbitmq:4.4</span><span class="line on-job">        ports:</span><span class="line on-job">          - 5672:5672</span><span class="line">    steps:</span><span class="line on-step">      - run: echo "RabbitMQ is up"</span><span class="line"></span><span class="line on-job">  test:</span><span class="line on-job">    needs: start</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">      - run: bash check-queue.sh</span></code></pre>
+<form class="question">
+<fieldset>
+<legend>What does the script find in the job <code>test</code>?</legend>
+<label class="option" data-why="needs makes test wait and hands over job outputs. A running program isn't an output. On which machine does it run?"><input type="radio" name="q4"><span>RabbitMQ, because <code>needs: start</code> gives <code>test</code> access to it</span></label>
+<label class="option"><input type="radio" name="q4" data-correct><span>Nothing that answers on port 5672</span></label>
+<label class="option" data-why="The empty queue isn't the first problem. Before the script can look into a queue, it has to reach a RabbitMQ."><input type="radio" name="q4"><span>RabbitMQ, but with empty queues, because it was restarted</span></label>
+<label class="option" data-why="The port is mapped correctly in start. But a mapping belongs to one machine. Is test on that machine?"><input type="radio" name="q4"><span>RabbitMQ, because the port is mapped to the runner</span></label>
+</fieldset>
+<details><summary>Show the answer</summary><p>A service belongs to one job. It ran on the machine of <code>start</code> and was removed when that job ended. <code>test</code> has another machine, and <code>localhost</code> there means that other machine, where nothing listens on 5672. The service must be described in the job that uses it. If two jobs need RabbitMQ, each describes its own, and they never disturb each other.</p></details>
+</form>
+
+<h2>7. Started is not ready</h2>
+<p>There is one trap left. RabbitMQ needs several seconds after its start before it can accept connections. If the steps begin at once, the test may be faster than RabbitMQ.</p>
+<figure>
+<svg viewBox="0 0 600 246" role="img" aria-label="RabbitMQ is starting for a while and then ready. Without a health check, the test runs while RabbitMQ is still starting and fails. With a health check, the steps wait until RabbitMQ is ready and the test passes." font-family="Source Serif 4, serif" font-size="17" font-weight="600" text-anchor="middle">
+<g fill="var(--ink)" text-anchor="start"><text x="4" y="22">RabbitMQ</text><text x="4" y="98">Steps, without a health check</text><text x="4" y="174">Steps, with a health check</text></g>
+<rect x="5" y="32" width="300" height="34" fill="var(--code-bg)" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/><rect x="305" y="32" width="290" height="34" fill="var(--job)"/>
+<text x="155" y="55" fill="var(--ink)" font-weight="400">starting</text><text x="450" y="55" fill="var(--paper)">accepts connections</text>
+<g fill="var(--step)"><rect x="5" y="108" width="140" height="34"/><rect x="309" y="184" width="140" height="34"/></g>
+<rect x="149" y="108" width="110" height="34" fill="var(--failed)"/><rect x="453" y="184" width="110" height="34" fill="var(--passed)"/>
+<rect x="5" y="184" width="300" height="34" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 5"/>
+<g fill="var(--paper)"><text x="75" y="131">install</text><text x="204" y="131">test fails</text><text x="379" y="207">install</text><text x="508" y="207">test passes</text></g>
+<text x="155" y="207" fill="var(--muted)" font-weight="400">waiting</text>
+<g stroke="var(--muted)" stroke-width="2" fill="none"><path d="M5 236h586M584 229l7 7-7 7"/></g>
+</svg>
+<figcaption>Time goes from left to right.</figcaption>
+</figure>
+<p>Even worse, the result would depend on small differences in speed. The same commit would pass on one day and fail on the next. Such a test is called <strong>flaky</strong>. People get used to starting it again until it's green, and then they do the same when the failure is real.</p>
+<p>A tempting repair is a step with <code>sleep 20</code>. It wastes time when RabbitMQ is fast, and still fails when it's slow. It is better to <em>ask</em> whether RabbitMQ is ready.</p>
+<p>Docker can do that. A <strong>health check</strong> is a command that Docker runs inside the container, again and again. When it ends with exit code 0, the container counts as healthy. The runner program waits for that before it begins with your first step. If the container never becomes healthy, the job fails there. The marked lines show where it goes:</p>
+<pre tabindex="0"><code><span class="line">    services:</span><span class="line">      rabbitmq:</span><span class="line">        image: rabbitmq:4.4</span><span class="line">        ports:</span><span class="line">          - 5672:5672</span><span class="line on-job">        options: &gt;-</span><span class="line on-job">          --health-cmd</span><span class="line on-job">          "rabbitmq-diagnostics -q check_port_connectivity"</span><span class="line on-job">          --health-interval 5s</span><span class="line on-job">          --health-timeout 10s</span><span class="line on-job">          --health-retries 10</span><span class="line">    steps:</span></code></pre>
+<ul>
+<li><code>options</code> passes extra settings to Docker, in the form that Docker's own command line uses. It belongs to the service, so it lines up with <code>image</code> and <code>ports</code>.</li>
+<li><code>&gt;-</code> is YAML. You know <code>|</code>, which keeps several lines as several lines. <code>&gt;-</code> joins them into <em>one</em> line, with spaces in between, so the command may stand on the line below <code>--health-cmd</code>. We use it only because the single line would be very long.</li>
+<li><code>--health-cmd</code> is followed by the command, in quotes. <code>rabbitmq-diagnostics</code> is a tool inside the RabbitMQ image, and this check tries to connect to RabbitMQ's own ports. <code>-q</code> makes it print less.</li>
+<li>The other three say how often to ask (every 5 seconds), how long one answer may take (10 seconds), and how many failures in a row are too many (10).</li>
+</ul>
+<p>Without a health check, the runner program has nothing to wait for. It goes on as soon as the container has <em>started</em>. Some images bring their own check, but the one for RabbitMQ doesn't.</p>
+<form class="question">
+<fieldset>
+<legend>A job uses the service from part 6, with <code>image</code> and <code>ports</code> but without <code>options</code>. Its only steps are the checkout, <code>composer install</code> and the integration test. For weeks it passes. Then someone adds the cache from part 4, and now the test fails in about half of the runs, with a connection error. What is the cause?</legend>
+<label class="option" data-why="The cache holds zip files of libraries. If one were damaged, Composer would complain. Look at when things happen, not at what is in the files."><input type="radio" name="q5"><span>The cache restores a damaged library</span></label>
+<label class="option" data-why="Then the test could never connect. Here it does, in half of the runs."><input type="radio" name="q5"><span>The port isn't mapped correctly</span></label>
+<label class="option"><input type="radio" name="q5" data-correct><span>The steps before the test have become faster</span></label>
+<label class="option" data-why="Every run starts its own RabbitMQ on its own machine, so runs can't get in each other's way."><input type="radio" name="q5"><span>Two runs use the same RabbitMQ at the same time</span></label>
+</fieldset>
+<details><summary>Show the answer</summary><p>The mistake was there from the start. The job never waited for RabbitMQ, but the slow downloads happened to give it enough time. With the cache, the test starts a few seconds earlier, and now it's a race. The cache didn't break anything. It only revealed that the job depended on luck. The repair is the health check.</p></details>
+</form>
+
+<h2>8. The whole job, in order</h2>
+<p>You wrote the services above the steps and the cache in the middle, but some of the work happens at other moments. This is the order in the log:</p>
+<table>
+<thead><tr><th scope="col">In the log</th><th scope="col">What happens</th><th scope="col">If it is red</th></tr></thead>
+<tbody>
+<tr><td>Set up job</td><td>the machine is prepared, and actions are downloaded</td><td>an action or its version doesn't exist</td></tr>
+<tr><td>Initialize containers</td><td>services start, and the job waits until they are healthy</td><td>the image name is wrong, or the service never became ready</td></tr>
+<tr><td>Your steps</td><td>they run from top to bottom, and the cache is restored in its step</td><td>read the end of that step's log, as on Day 1</td></tr>
+<tr><td>Post steps</td><td>actions finish their work, and the cache is saved</td><td>rare: a cache that can't be saved is only a warning</td></tr>
+<tr><td>Stop containers</td><td>services are removed</td><td>rare</td></tr>
+</tbody>
+</table>
+<p>This helps with a failed run. If <strong>Initialize containers</strong> is red, your tests never started, so don't look for the mistake in your code. When a service didn't become healthy, GitHub prints the container's own log there.</p>
+<p>And if a test can't connect although the containers are fine, ask three questions: Is the service in <em>this</em> job? Is its port mapped? Does it have a health check?</p>
+
+<h2>9. Lab: a real project</h2>
+<p>You'll put the shop into your repository <code>actions-practice</code> and build its CI in five runs. As before, say what you expect before each push, then compare.</p>
+<h3>Prepare</h3>
+<p>On Day 2 you stopped the Day 1 workflow from running on every push. Do the same now: open <code>.github/workflows/day-02.yml</code> and delete the line <code>push:</code>, so that only today's workflow runs when you push. Then copy the shop into your repository:</p>
+<pre tabindex="0"><code><span class="line">cd ~/github-actions-course/practice</span><span class="line">cp -r ../lessons/day-03/app/. .</span></code></pre>
+<p>The <code>/.</code> at the end means "the content of this folder". You now have <code>composer.json</code>, <code>composer.lock</code>, <code>phpunit.xml</code>, and the folders <code>src</code> and <code>tests</code>. Have a look at <code>src/Order.php</code> and <code>tests/Unit/OrderTest.php</code>, the test from part 2. <code>phpunit.xml</code> says which folder belongs to which group of tests.</p>
+<p>Next, the folder <code>vendor/</code> must never be committed. Open <code>.gitignore</code> in your editor, or create it if you don't have one, and add this on a line of its own:</p>
+<pre tabindex="0"><code><span class="line">vendor/</span></code></pre>
+<p class="muted">Use the editor for this, not <code>echo &gt;&gt;</code>. If the last line of the file has no line break at its end, <code>echo</code> would attach the new text to that line, and then neither of the two names would be ignored.</p>
+<p>You don't need PHP on your laptop. The runner has it.</p>
+<h3>Run 1: just the tests</h3>
+<p>Create <code>.github/workflows/day-03.yml</code>:</p>
+<pre tabindex="0"><code><span class="line">name: Day 3</span><span class="line"></span><span class="line on-event">on:</span><span class="line on-event">  push:</span><span class="line on-event">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line on-job">  test:</span><span class="line on-job">    runs-on: ubuntu-latest</span><span class="line">    steps:</span><span class="line on-step">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Run the unit tests</span><span class="line on-step">        run: vendor/bin/phpunit --testsuite unit</span></code></pre>
+<p>Before you commit, look at what will be sent, since the repository is public:</p>
+<pre tabindex="0"><code><span class="line">git add -A</span><span class="line">git status</span><span class="line">git commit -m "Add the shop and its tests"</span></code></pre>
+<p>Will this run pass? If not, which exit code do you expect? Decide, then push.</p>
+<div class="note"><details><summary>Compare with what you should see</summary>
+<p>It fails with <code>vendor/bin/phpunit: No such file or directory</code> and exit code 127: the shell didn't find the command. The checkout brought your repository, and <code>vendor/</code> isn't part of it. No test has run, so this says nothing about the shop.</p></details></div>
+<h3>Run 2: install the libraries</h3>
+<p>Add the two marked lines between the steps you have:</p>
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Install the libraries</span><span class="line on-step">        run: composer install</span><span class="line">      - name: Run the unit tests</span><span class="line">        run: vendor/bin/phpunit --testsuite unit</span></code></pre>
+<p>Commit and push.</p>
+<div class="note passed"><p><strong>You should see</strong> 30 lines that begin with <code>- Downloading</code> in the log of <strong>Install the libraries</strong>, and then <code>OK (2 tests, 2 assertions)</code> from PHPUnit. An assertion is one comparison, such as <code>assertSame</code>.</p></div>
+<h3>Run 3: keep the downloads</h3>
+<p>Add the two marked steps. They go before <strong>Install the libraries</strong>:</p>
+<pre tabindex="0"><code><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Find Composer's download folder</span><span class="line on-step">        id: composer</span><span class="line on-step">        run: |</span><span class="line on-step">          dir=$(composer config cache-files-dir)</span><span class="line on-step">          echo "dir=$dir" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line on-step">      - name: Keep the downloads</span><span class="line on-step">        uses: actions/cache@v6</span><span class="line on-step">        with:</span><span class="line on-step">          path: ${{ steps.composer.outputs.dir }}</span><span class="line on-step">          key: composer-${{ hashFiles('composer.lock') }}</span><span class="line on-step">          restore-keys: composer-</span><span class="line">      - name: Install the libraries</span><span class="line">        run: composer install</span></code></pre>
+<p>Commit and push. Wait until the run has finished. Then run the same commit again: open the <strong>Actions</strong> tab, choose <strong>Day 3</strong> on the left, and use the button <strong>Run workflow</strong>. What will be different in the second run? Look at three steps: <strong>Keep the downloads</strong>, <strong>Install the libraries</strong> and <strong>Post Keep the downloads</strong>.</p>
+<div class="note"><details><summary>Compare with what you should see</summary>
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">First run</th><th scope="col">Second run</th></tr></thead>
+<tbody>
+<tr><td>Keep the downloads</td><td><code>Cache not found</code></td><td><code>Cache restored from key: composer-…</code></td></tr>
+<tr><td>Install the libraries</td><td>30 lines with <code>Downloading</code></td><td>none, only <code>Installing</code></td></tr>
+<tr><td>Post Keep the downloads</td><td><code>Cache saved with key: composer-…</code></td><td><code>Cache hit occurred</code> …, <code>not saving cache</code></td></tr>
+</tbody>
+</table>
+<p>In both runs, Composer installs 30 libraries. Only the downloading is gone.</p>
+<p>Now compare the times. The difference is a second or two, and restoring the cache takes time as well. For a project this small, the cache hardly pays off. It does when there are hundreds of libraries. Measure before you add one at work.</p></details></div>
+<h3>Run 4: the test that needs RabbitMQ</h3>
+<p>Add this step at the end of the file:</p>
+<pre tabindex="0"><code><span class="line on-step">      - name: Test with RabbitMQ</span><span class="line on-step">        run: vendor/bin/phpunit --testsuite integration</span></code></pre>
+<p>You haven't added a RabbitMQ yet. Which steps will pass, and what will the error say? Commit and push.</p>
+<div class="note"><details><summary>Compare with what you should see</summary>
+<p>The unit tests pass, and the new step fails. PHPUnit reports <code>Unable to connect to tcp://localhost:5672 (Connection refused)</code>. "Refused" means that the machine was reached, but nothing listens on that port. The exit code is 2, PHPUnit's number for a test that couldn't be carried out. A wrong result would give 1.</p></details></div>
+<h3>Run 5: the service</h3>
+<p>Now give the job its RabbitMQ. The marked lines go between <code>runs-on</code> and <code>steps</code>. The lines around them are already in your file:</p>
+<pre tabindex="0"><code><span class="line">jobs:</span><span class="line">  test:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line on-job">    services:</span><span class="line on-job">      rabbitmq:</span><span class="line on-job">        image: rabbitmq:4.4</span><span class="line on-job">        ports:</span><span class="line on-job">          - 5672:5672</span><span class="line on-job">        options: &gt;-</span><span class="line on-job">          --health-cmd</span><span class="line on-job">          "rabbitmq-diagnostics -q check_port_connectivity"</span><span class="line on-job">          --health-interval 5s</span><span class="line on-job">          --health-timeout 10s</span><span class="line on-job">          --health-retries 10</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span></code></pre>
+<p>Commit and push.</p>
+<div class="note passed"><p><strong>You should see</strong> all steps pass. In <strong>Initialize containers</strong>, find the lines <code>rabbitmq service is starting, waiting … seconds before checking again</code> and then <code>rabbitmq service is healthy</code>. That is the waiting from part 7. At the end, there is a step <strong>Stop containers</strong>.</p></div>
+<div class="note"><details><summary>Show the complete file after run 5</summary>
+<pre tabindex="0"><code><span class="line">name: Day 3</span><span class="line"></span><span class="line">on:</span><span class="line">  push:</span><span class="line">  workflow_dispatch:</span><span class="line"></span><span class="line">jobs:</span><span class="line">  test:</span><span class="line">    runs-on: ubuntu-latest</span><span class="line">    services:</span><span class="line">      rabbitmq:</span><span class="line">        image: rabbitmq:4.4</span><span class="line">        ports:</span><span class="line">          - 5672:5672</span><span class="line">        options: &gt;-</span><span class="line">          --health-cmd</span><span class="line">          "rabbitmq-diagnostics -q check_port_connectivity"</span><span class="line">          --health-interval 5s</span><span class="line">          --health-timeout 10s</span><span class="line">          --health-retries 10</span><span class="line">    steps:</span><span class="line">      - uses: actions/checkout@v7</span><span class="line">      - name: Find Composer's download folder</span><span class="line">        id: composer</span><span class="line">        run: |</span><span class="line">          dir=$(composer config cache-files-dir)</span><span class="line">          echo "dir=$dir" &gt;&gt; "$GITHUB_OUTPUT"</span><span class="line">      - name: Keep the downloads</span><span class="line">        uses: actions/cache@v6</span><span class="line">        with:</span><span class="line">          path: ${{ steps.composer.outputs.dir }}</span><span class="line">          key: composer-${{ hashFiles('composer.lock') }}</span><span class="line">          restore-keys: composer-</span><span class="line">      - name: Install the libraries</span><span class="line">        run: composer install</span><span class="line">      - name: Run the unit tests</span><span class="line">        run: vendor/bin/phpunit --testsuite unit</span><span class="line">      - name: Test with RabbitMQ</span><span class="line">        run: vendor/bin/phpunit --testsuite integration</span></code></pre>
+</details></div>
+
+<h2>10. Predict, then break it</h2>
+<p>A colleague looks at your workflow and has an idea: "Why install the libraries again each time? Let's keep the finished <code>vendor/</code> folder. If it's there, we skip the installation completely." Try it.</p>
+<p>Replace the three steps <strong>Find Composer's download folder</strong>, <strong>Keep the downloads</strong> and <strong>Install the libraries</strong> with these two. The steps before and after them stay:</p>
+<pre tabindex="0"><code><span class="line">      - uses: actions/checkout@v7</span><span class="line on-step">      - name: Keep the libraries</span><span class="line on-step">        id: libraries</span><span class="line on-step">        uses: actions/cache@v6</span><span class="line on-step">        with:</span><span class="line on-step">          path: vendor</span><span class="line on-step">          key: libraries</span><span class="line on-step">      - name: Install the libraries</span><span class="line on-step">        if: steps.libraries.outputs.cache-hit != 'true'</span><span class="line on-step">        run: composer install</span><span class="line">      - name: Run the unit tests</span><span class="line">        run: vendor/bin/phpunit --testsuite unit</span></code></pre>
+<p>The action has an output, <code>cache-hit</code>. It is the text <code>true</code> when the exact key was found. So the installation runs only when there was no hit.</p>
+<p>Commit and push, and wait for the run to finish. Then start it once more with <strong>Run workflow</strong>. Both runs pass, and in the second one the installation is skipped. The colleague is pleased.</p>
+<h3>A new library arrives</h3>
+<p>The next day, someone adds a receipt to the shop, which writes the total as <code>EUR 12.50</code>. It uses a new library, <code>brick/money</code>. Their work is correct and complete: the code, its test, and both Composer files. Copy it into your repository, as if you had pulled it:</p>
+<pre tabindex="0"><code><span class="line">cp -r ../lessons/day-03/update/. .</span><span class="line">git add -A</span><span class="line">git status</span><span class="line">git commit -m "Add a receipt"</span></code></pre>
+<p>Before you push, write down your answers:</p>
+<ol>
+<li>Will there be a cache hit?</li>
+<li>Will <code>composer install</code> run?</li>
+<li>Which steps pass, which fail, and what will the error say?</li>
+<li>If you deleted the cache and ran the same commit again, would the result be the same?</li>
+</ol>
+<div class="note"><details><summary>Compare with what you should see</summary>
+<ol>
+<li>Yes. The key is always the text <code>libraries</code>, whatever is in the lock file.</li>
+<li>No. After a hit, it is skipped.</li>
+<li><strong>Run the unit tests</strong> fails with <code>Class "Brick\Money\Money" not found</code> and exit code 2. The other two unit tests pass. <strong>Test with RabbitMQ</strong> is skipped. The commit is fine, but the job tested it with yesterday's libraries.</li>
+<li>No, it would pass. That is exactly what the rule of the day forbids: here, the result depends on the cache.</li>
+</ol>
+<p>And this was the friendly version. If the commit had <em>updated</em> a library instead of adding one, the run would have stayed green while testing with the old version. Nobody would have noticed.</p></details></div>
+<h3>Repair it</h3>
+<p>Why won't this repair itself in the next run? And what is the smallest change that makes the run pass, without deleting anything on GitHub? Think about it first, then open the answer.</p>
+<div class="note"><details><summary>Show the answer</summary>
+<p>A saved cache never changes. As long as the key is <code>libraries</code>, every run on <code>main</code> gets the same old folder. The smallest change is a key that depends on the lock file:</p>
+<pre tabindex="0"><code><span class="line on-step">          key: libraries-${{ hashFiles('composer.lock') }}</span></code></pre>
+<p>Push it, and the run passes: the new key misses, so the installation runs. Many real projects do it like this. But the job is now right only as long as the key contains <em>everything</em> that affects the folder. If GitHub moves <code>ubuntu-latest</code> to another PHP version, for example, the key stays the same.</p>
+<p>The version from run 5 doesn't have this weakness. There, <code>composer install</code> always runs and compares the libraries with the lock file, so even a bad key could only cost time.</p></details></div>
+<h3>The final proof</h3>
+<p>Go back to the three steps from run 5 and push. Then take the cache away: in the <strong>Actions</strong> tab, under <strong>Management</strong> on the left, open <strong>Caches</strong>, and delete every cache in the list. Start the workflow once more with <strong>Run workflow</strong>.</p>
+<div class="note passed"><p><strong>You should see</strong> 33 lines with <code>Downloading</code>, because the receipt brought three more libraries, and a run that passes. That is how you test whether a cache is used properly: delete it, and only the time may change.</p></div>
+<p>Leave the workflow like this. Day 4 starts from a repository where the last run on <code>main</code> passes.</p>
+
+<h2>What to keep from today</h2>
+<ul>
+<li>To GitHub, a test is a command with an exit code.</li>
+<li>A lock file makes the same commit get the same libraries on any day.</li>
+<li>A cache carries files from one run to later ones. It never changes once saved, so its key must change with the content.</li>
+<li>A cache may be missing or old. It may change how long a <span class="job">job</span> takes, but never its result. What a job can't do without is an artifact.</li>
+<li>A service is a container beside the <span class="step">steps</span> of one job. Reach it at <code>localhost</code> through a mapped port, and give it a health check, because started isn't ready.</li>
+</ul>
+<p>If a run does something you can't explain, bring its log and your workflow file to the chat.</p>
+<h3>Where these facts come from</h3>
+<ul>
+<li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching">Dependency caching reference</a>: keys, hits and misses, branches, and when caches are deleted</li>
+<li><a href="https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manage-caches">Managing caches</a>: how to see and delete them</li>
+<li><a href="https://github.com/actions/cache">The cache action</a>: its inputs and its output <code>cache-hit</code></li>
+<li><a href="https://docs.github.com/en/actions/tutorials/use-containerized-services/use-docker-service-containers">Docker service containers</a>: ports, <code>localhost</code> and lifetime</li>
+<li><a href="https://docs.github.com/en/actions/tutorials/use-containerized-services/create-redis-service-containers">A service with a health check</a>: GitHub's example, with Redis</li>
+<li><a href="https://www.rabbitmq.com/docs/monitoring">Monitoring RabbitMQ</a>: its health checks</li>
+</ul>
+<p><a href="day-02.html">Day 2</a> · <a href="../index.html">Back to the course plan</a></p>
+
+<script src="../scripts/questions.js"></script>
+<script src="../scripts/copy.js"></script>
+<script src="../scripts/walkthrough.js"></script>
+<script src="../scripts/index-card.js"></script>
+</body>
+</html>
